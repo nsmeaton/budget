@@ -290,10 +290,21 @@ export interface RecurringDetectResponse extends RecurringListResponse {
   new_suggestions: number
 }
 
+export interface StatementPreviewRow {
+  date: string
+  description: string
+  amount: number // signed: + in, - out
+  balance: number | null
+}
+
 export interface CSVPreviewResponse {
   headers: string[]
   rows: string[][]
   total_rows: number
+  file_type: 'csv' | 'pdf'
+  pdf_rows: StatementPreviewRow[]
+  warnings: string[]
+  unparsed_lines: number
 }
 
 export interface ImportResult {
@@ -304,6 +315,9 @@ export interface ImportResult {
   duplicates_flagged: number
   duplicate_candidates: DuplicateCandidate[]
   uncategorised_ids: number[]
+  internal_transfers_detected?: number
+  warnings?: string[]
+  unparsed_lines?: number
 }
 
 export interface DuplicateCandidate {

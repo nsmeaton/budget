@@ -86,6 +86,27 @@ export default function ImportPage() {
     const formData = new FormData()
     formData.append('file', file)
     formData.append('account_id', selectedAccountId.toString())
+    if (preview?.file_type === 'pdf') {
+      try {
+        const r = await api.post('/import/process', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+        setImportResult(r.data)
+        if (r.data.duplicates_flagged > 0) {
+          setStep(3)
+        } else if (r.data.auto_categorised > 0) {
+          setStep(4)
+        } else if (r.data.uncategorised_ids.length > 0) {
+          await fetchUncategorised(r.data.uncategorised_ids)
+          setStep(5)
+        } else {
+          setStep(5)
+        }
+      } catch (err) {
+        console.error(err)
+      }
+      return
+    }
     formData.append('date_column', dateCol)
     formData.append('description_column', descCol)
     if (amountCol && amountCol !== '__none__') formData.append('amount_column', amountCol)
@@ -238,7 +259,7 @@ export default function ImportPage() {
       {step === 1 && (
         <Card className="bg-[#1a1a1a] border-border/50">
           <CardHeader>
-            <CardTitle className="text-sm">Upload CSV</CardTitle>
+            <CardTitle className="text-sm">Upload CSV or PDF Statement</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div
@@ -253,12 +274,12 @@ export default function ImportPage() {
             >
               <Upload className="h-10 w-10 mx-auto mb-3 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
-                {file ? file.name : 'Drop CSV file here or click to browse'}
+                {file ? file.name : 'Drop CSV or PDF statement here or click to browse'}
               </p>
               <input
                 id="csv-input"
                 type="file"
-                accept=".csv"
+                accept=".csv,.pdf"
                 className="hidden"
                 onChange={e => setFile(e.target.files?.[0] || null)}
               />
@@ -271,8 +292,67 @@ export default function ImportPage() {
         </Card>
       )}
 
-      {/* Step 2: Mapping */}
-      {step === 2 && preview && (
+      {/* Step 2: Mapping (CSV) / parsed preview (PDF) */}
+      {step === 2 && preview && preview.file_type === 'pdf' && (
+        <Card className="bg-[#1a1a1a] border-border/50">
+          <CardHeader>
+            <CardTitle className="text-sm">
+              Statement Preview — {preview.total_rows} transactions parsed
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {preview.warnings.length > 0 && (
+              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 space-y-1">
+                {preview.warnings.map((w, i) => (
+                  <p key={i} className="text-xs text-amber-300">{w}</p>
+                ))}
+                <p className="text-xs text-muted-foreground">
+                  Check the rows below before importing — duplicates are
+                  still detected and skipped in the next step.
+                </p>
+              </div>
+            )}
+            <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-border/50">
+                    <th className="text-left py-2 px-2 text-muted-foreground">Date</th>
+                    <th className="text-left py-2 px-2 text-muted-foreground">Description</th>
+                    <th className="text-right py-2 px-2 text-muted-foreground">Money Out</th>
+                    <th className="text-right py-2 px-2 text-muted-foreground">Money In</th>
+                    <th className="text-right py-2 px-2 text-muted-foreground">Balance</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {preview.pdf_rows.map((row, i) => (
+                    <tr key={i} className="border-b border-border/20">
+                      <td className="py-1.5 px-2 whitespace-nowrap">{row.date}</td>
+                      <td className="py-1.5 px-2">{row.description}</td>
+                      <td className="py-1.5 px-2 text-right">
+                        {row.amount < 0 ? `£${Math.abs(row.amount).toFixed(2)}` : ''}
+                      </td>
+                      <td className="py-1.5 px-2 text-right text-green-400">
+                        {row.amount > 0 ? `£${row.amount.toFixed(2)}` : ''}
+                      </td>
+                      <td className="py-1.5 px-2 text-right text-muted-foreground">
+                        {row.balance !== null ? `£${row.balance.toFixed(2)}` : ''}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex justify-between">
+              <Button variant="outline" onClick={() => setStep(1)}>Back</Button>
+              <Button onClick={handleProcess} disabled={preview.total_rows === 0}>
+                Import {preview.total_rows} Transactions
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {step === 2 && preview && preview.file_type !== 'pdf' && (
         <Card className="bg-[#1a1a1a] border-border/50">
           <CardHeader>
             <CardTitle className="text-sm">Column Mapping</CardTitle>
@@ -459,6 +539,13 @@ export default function ImportPage() {
             <CardTitle className="text-sm">Auto-Categorisation Results</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
+            {importResult.warnings && importResult.warnings.length > 0 && (
+              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 space-y-1">
+                {importResult.warnings.map((w, i) => (
+                  <p key={i} className="text-xs text-amber-300">{w}</p>
+                ))}
+              </div>
+            )}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
               <div className="p-3 bg-[#111] rounded-lg">
                 <p className="text-2xl font-bold">{importResult.total_rows}</p>

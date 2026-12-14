@@ -12,8 +12,9 @@ from ..database import get_db
 from ..models import Transaction, Account, BankProfile, UploadedFile, Rule, User
 from ..schemas import (
     CSVPreviewResponse, ImportMappingRequest, ImportResult,
-    ImportConfirmRequest, DuplicateCandidate,
+    ImportConfirmRequest, DuplicateCandidate, StatementPreviewRow,
 )
+from ..pdf_statement import parse_pdf_statement
 from ..auth import get_current_user
 from ..transfers import apply_transfer_detection
 from .rules import apply_rules
@@ -77,13 +78,36 @@ def detect_header_row(rows: list, max_scan: int = 10) -> Optional[int]:
     return None
 
 
+def _is_pdf(filename: Optional[str], content: bytes) -> bool:
+    return (filename or "").lower().endswith(".pdf") or content[:5] == b"%PDF-"
+
+
 @router.post("/preview", response_model=CSVPreviewResponse)
 async def preview_csv(
     file: UploadFile = File(...),
     user: User = Depends(get_current_user),
 ):
-    """Upload a CSV and return the first 5 rows for column mapping."""
+    """Upload a CSV (first 5 rows for column mapping) or a PDF bank
+    statement (fully parsed preview; mapping step is skipped)."""
     content = await file.read()
+    if _is_pdf(file.filename, content):
+        try:
+            parsed = parse_pdf_statement(content)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return CSVPreviewResponse(
+            total_rows=len(parsed.transactions),
+            file_type="pdf",
+            pdf_rows=[
+                StatementPreviewRow(
+                    date=str(tx.date), description=tx.description,
+                    amount=tx.amount, balance=tx.balance,
+                )
+                for tx in parsed.transactions
+            ],
+            warnings=parsed.warnings,
+            unparsed_lines=len(parsed.unparsed_lines),
+        )
     text = content.decode("utf-8-sig")  # Handle BOM
     reader = csv.reader(io.StringIO(text))
     rows = list(reader)
@@ -113,12 +137,114 @@ async def preview_csv(
     )
 
 
+
+def _import_rows(db, account_id, parsed_rows, filename, raw_bytes,
+                 warnings=None, unparsed_lines=0, total_rows=None):
+    """Shared import core for CSV and PDF: store encrypted source file,
+    skip duplicates, apply categorisation rules, run transfer detection.
+    parsed_rows: [{date, description, amount (signed), balance}]."""
+    from cryptography.fernet import Fernet
+    import os
+    key = os.environ.get("BUDGET_ENCRYPTION_KEY")
+    if not key:
+        key = Fernet.generate_key().decode()
+        os.environ["BUDGET_ENCRYPTION_KEY"] = key
+    fernet = Fernet(key.encode() if isinstance(key, str) else key)
+    uploaded_file = UploadedFile(
+        account_id=account_id,
+        filename=filename or "import.csv",
+        encrypted_data=fernet.encrypt(raw_bytes),
+        transaction_count=0,
+    )
+    db.add(uploaded_file)
+    db.flush()
+
+    imported = auto_categorised = needs_review = 0
+    duplicates = []
+    uncategorised_ids = []
+
+    for row_idx, row in enumerate(parsed_rows):
+        tx_date, description, amount = row["date"], row["description"], row["amount"]
+        balance = row.get("balance")
+        direction = "in" if amount > 0 else "out"
+
+        existing = db.query(Transaction).filter(
+            Transaction.account_id == account_id,
+            Transaction.date == tx_date,
+            Transaction.description == description,
+            Transaction.amount == amount,
+        ).first()
+        if existing:
+            duplicates.append(DuplicateCandidate(
+                csv_row=row_idx,
+                date=str(tx_date),
+                description=description,
+                amount=amount,
+                existing_id=existing.id,
+                existing_date=str(existing.date),
+                existing_description=existing.description,
+                existing_amount=existing.amount,
+            ))
+            continue
+
+        matching_rules = apply_rules(db, description)
+        category_id = tier = rule_id = None
+        flow_type = "spending" if direction == "out" else "income"
+        if len(matching_rules) == 1:
+            rule = matching_rules[0]
+            category_id, tier, rule_id = rule.category_id, rule.default_tier, rule.id
+            auto_categorised += 1
+        else:
+            # Zero or conflicting rules — leave for review.
+            needs_review += 1
+
+        tx = Transaction(
+            account_id=account_id,
+            date=tx_date,
+            description=description,
+            amount=amount,
+            balance=balance,
+            direction=direction,
+            flow_type=flow_type,
+            tier=tier,
+            category_id=category_id,
+            rule_id=rule_id,
+            source_file_id=uploaded_file.id,
+        )
+        db.add(tx)
+        db.flush()
+        if not category_id:
+            uncategorised_ids.append(tx.id)
+        imported += 1
+
+    uploaded_file.transaction_count = imported
+    db.flush()
+    # New legs may complete internal-transfer pairs (or be one-sided
+    # transfers themselves) — mark them null straight away. Manual
+    # overrides from earlier reviews are preserved.
+    transfer_result = apply_transfer_detection(db)
+    db.commit()
+
+    return ImportResult(
+        total_rows=total_rows if total_rows is not None else len(parsed_rows),
+        imported=imported,
+        auto_categorised=auto_categorised,
+        needs_review=needs_review,
+        duplicates_flagged=len(duplicates),
+        duplicate_candidates=duplicates,
+        uncategorised_ids=uncategorised_ids,
+        internal_transfers_detected=transfer_result["marked"],
+        warnings=warnings or [],
+        unparsed_lines=unparsed_lines,
+    )
+
+
 @router.post("/process")
 async def process_import(
     file: UploadFile = File(...),
     account_id: int = Form(...),
-    date_column: int = Form(...),
-    description_column: int = Form(...),
+    date_column: Optional[int] = Form(None),
+    description_column: Optional[int] = Form(None),
     amount_column: Optional[int] = Form(None),
     debit_column: Optional[int] = Form(None),
     credit_column: Optional[int] = Form(None),
@@ -145,16 +271,43 @@ async def process_import(
     req.has_header = has_header
     req.save_profile = save_profile
 
-    # Get CSV content
     content = await file.read()
-    text = content.decode("utf-8-sig")
     raw_bytes = content
     filename = file.filename
+    text = None if _is_pdf(filename, content) else content.decode("utf-8-sig")
 
     # Verify account exists
     account = db.query(Account).get(req.account_id)
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
+
+    # PDF statement: pre-parsed, no column mapping, no bank profile.
+    if _is_pdf(filename, raw_bytes):
+        try:
+            parsed = parse_pdf_statement(raw_bytes)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if not parsed.transactions:
+            raise HTTPException(
+                status_code=400,
+                detail=" ".join(parsed.warnings) or
+                "No transactions could be parsed from this PDF.",
+            )
+        return _import_rows(
+            db, req.account_id,
+            [{"date": tx.date, "description": tx.description,
+              "amount": tx.amount, "balance": tx.balance}
+             for tx in parsed.transactions],
+            filename, raw_bytes,
+            warnings=parsed.warnings,
+            unparsed_lines=len(parsed.unparsed_lines),
+        )
+
+    if req.date_column is None or req.description_column is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Column mapping is required for CSV import",
+        )
 
     # Save bank profile if requested
     if req.save_profile:
@@ -194,56 +347,18 @@ async def process_import(
         header_idx = detect_header_row(rows)
         rows = rows[(header_idx if header_idx is not None else 0) + 1:]
 
-    # Store encrypted file
-    from cryptography.fernet import Fernet
-    import os
-    key = os.environ.get("BUDGET_ENCRYPTION_KEY")
-    if not key:
-        key = Fernet.generate_key().decode()
-        os.environ["BUDGET_ENCRYPTION_KEY"] = key
-    fernet = Fernet(key.encode() if isinstance(key, str) else key)
-    encrypted = fernet.encrypt(raw_bytes)
-
-    uploaded_file = UploadedFile(
-        account_id=req.account_id,
-        filename=filename or "import.csv",
-        encrypted_data=encrypted,
-        transaction_count=0,
-    )
-    db.add(uploaded_file)
-    db.flush()
-
-    # Process rows
-    imported = 0
-    auto_categorised = 0
-    needs_review = 0
-    duplicates = []
-    uncategorised_ids = []
-    transactions_to_add = []
-
-    for row_idx, row in enumerate(rows):
+    parsed_rows = []
+    for row in rows:
         if not row or all(c.strip() == "" for c in row):
             continue
-
-        # Extract fields
         try:
             date_str = row[req.date_column].strip()
-        except IndexError:
-            continue
-
-        tx_date = parse_date(date_str, req.date_format)
-        if not tx_date:
-            continue
-
-        try:
             description = row[req.description_column].strip()
         except IndexError:
             continue
-
-        if not description:
+        tx_date = parse_date(date_str, req.date_format)
+        if not tx_date or not description:
             continue
-
-        # Parse amount
         amount = None
         if req.amount_column is not None:
             amount = parse_amount(row[req.amount_column] if req.amount_column < len(row) else "")
@@ -256,97 +371,18 @@ async def process_import(
                 amount = -debit
             elif debit:
                 amount = debit
-
         if amount is None:
             continue
-
-        # Parse balance
         balance = None
         if req.balance_column is not None and req.balance_column < len(row):
             balance = parse_amount(row[req.balance_column])
+        parsed_rows.append({
+            "date": tx_date, "description": description,
+            "amount": amount, "balance": balance,
+        })
 
-        direction = "in" if amount > 0 else "out"
-
-        # Check duplicates
-        existing = db.query(Transaction).filter(
-            Transaction.account_id == req.account_id,
-            Transaction.date == tx_date,
-            Transaction.description == description,
-            Transaction.amount == amount,
-        ).first()
-
-        if existing:
-            duplicates.append(DuplicateCandidate(
-                csv_row=row_idx,
-                date=str(tx_date),
-                description=description,
-                amount=amount,
-                existing_id=existing.id,
-                existing_date=str(existing.date),
-                existing_description=existing.description,
-                existing_amount=existing.amount,
-            ))
-            continue
-
-        # Apply rules
-        matching_rules = apply_rules(db, description)
-
-        category_id = None
-        tier = None
-        rule_id = None
-        flow_type = "spending" if direction == "out" else "income"
-
-        if len(matching_rules) == 1:
-            rule = matching_rules[0]
-            category_id = rule.category_id
-            tier = rule.default_tier
-            rule_id = rule.id
-            auto_categorised += 1
-        elif len(matching_rules) > 1:
-            # Conflicting rules — leave uncategorised, flag for review
-            needs_review += 1
-        else:
-            needs_review += 1
-
-        tx = Transaction(
-            account_id=req.account_id,
-            date=tx_date,
-            description=description,
-            amount=amount,
-            balance=balance,
-            direction=direction,
-            flow_type=flow_type,
-            tier=tier,
-            category_id=category_id,
-            rule_id=rule_id,
-            source_file_id=uploaded_file.id,
-        )
-        db.add(tx)
-        db.flush()
-
-        if not category_id:
-            uncategorised_ids.append(tx.id)
-
-        imported += 1
-
-    uploaded_file.transaction_count = imported
-    db.flush()
-    # New legs may complete internal-transfer pairs (or be one-sided
-    # transfers themselves) — mark them null straight away. Manual
-    # overrides from earlier reviews are preserved.
-    transfer_result = apply_transfer_detection(db)
-    db.commit()
-
-    return ImportResult(
-        total_rows=len(rows),
-        imported=imported,
-        auto_categorised=auto_categorised,
-        needs_review=needs_review,
-        duplicates_flagged=len(duplicates),
-        duplicate_candidates=duplicates,
-        uncategorised_ids=uncategorised_ids,
-        internal_transfers_detected=transfer_result["marked"],
-    )
+    return _import_rows(db, req.account_id, parsed_rows, filename,
+                        raw_bytes, total_rows=len(rows))
 
 
 @router.post("/confirm")

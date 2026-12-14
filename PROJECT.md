@@ -229,3 +229,18 @@ No open bugs. All features working. Last features shipped:
 | POST | `/api/transfers/{id}/mark|unmark|reset` | Manual override / forget decision |
 | POST | `/api/transactions/bulk-flags` | Bulk exclude/include, mark/unmark internal |
 | POST | `/api/transactions/exclude-matching` | Exclude/include all from same payee |
+
+PDF statement import (14 Dec 2026, not yet deployed):
+- Co-op CSV export ignores date ranges, so the wizard also accepts PDF
+  statements: account → upload → parsed preview (warnings shown) →
+  duplicates → auto-match → review; mapping step skipped for PDF.
+- `backend/pdf_statement.py` (pypdf, added to requirements — Pi needs
+  `venv/bin/pip install -r backend/requirements.txt` on deploy):
+  Co-op layout (25 tx/statement, 'S'/'OD/S' subtotal skipped, wrapped
+  descriptions), sign recovered from the running-balance chain,
+  balance-chain breaks + unparsed lines reported as warnings, never
+  silently imported. Scanned/image PDFs unsupported (no text layer).
+- Shared `_import_rows` core: duplicates, rules, transfer detection
+  identical for CSV and PDF. Tests: backend 210 passing (12 new in
+  test_import_pdf.py, synthetic PDFs; 28 pre-existing failures
+  unchanged), frontend 60 passing, build clean.

@@ -239,10 +239,24 @@ class TransactionListResponse(BaseModel):
 
 
 # ── Import ────────────────────────────────────────────
+class StatementPreviewRow(BaseModel):
+    """One parsed PDF-statement transaction for the preview step."""
+    date: str
+    description: str
+    amount: float  # signed: + in, - out
+    balance: Optional[float] = None
+
 class CSVPreviewResponse(BaseModel):
-    headers: List[str]
-    rows: List[List[str]]
+    headers: List[str] = []
+    rows: List[List[str]] = []
     total_rows: int
+    # "csv" uses headers/rows + column mapping; "pdf" is pre-parsed
+    # into pdf_rows and skips mapping. warnings carry balance-chain
+    # breaks / unparsed-line counts so a mis-parse is visible first.
+    file_type: str = "csv"
+    pdf_rows: List[StatementPreviewRow] = []
+    warnings: List[str] = []
+    unparsed_lines: int = 0
 
 class ImportMappingRequest(BaseModel):
     account_id: int
@@ -275,6 +289,8 @@ class ImportResult(BaseModel):
     duplicate_candidates: List[DuplicateCandidate] = []
     uncategorised_ids: List[int] = []
     internal_transfers_detected: int = 0
+    warnings: List[str] = []
+    unparsed_lines: int = 0
 
 class ImportConfirmRequest(BaseModel):
     """Confirm which duplicates to skip."""
