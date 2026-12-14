@@ -20,7 +20,9 @@ export default function ImportPage() {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null)
-  const [file, setFile] = useState<File | null>(null)
+  const [files, setFiles] = useState<File[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<CSVPreviewResponse | null>(null)
   const [importResult, setImportResult] = useState<ImportResult | null>(null)
   const [uncategorisedTxs, setUncategorisedTxs] = useState<Transaction[]>([])
@@ -66,10 +68,36 @@ export default function ImportPage() {
     }
   }, [selectedAccountId, accounts])
 
+  const MAX_FILES = 100
+  const MAX_TOTAL_BYTES = 50 * 1024 * 1024
+
+  const addFiles = (incoming: FileList | File[]) => {
+    const list = Array.from(incoming).filter(f =>
+      /\.(csv|pdf)$/i.test(f.name))
+    setError(null)
+    setFiles(prev => {
+      const next = [...prev, ...list]
+      if (next.length > MAX_FILES) {
+        setError(`Too many files: limit is ${MAX_FILES} per import. Split them into smaller batches.`)
+        return prev
+      }
+      if (next.reduce((sum, f) => sum + f.size, 0) > MAX_TOTAL_BYTES) {
+        setError('Files too large: over 50 MB total per import. Split them into smaller batches.')
+        return prev
+      }
+      return next
+    })
+  }
+
+  const apiError = (err: any, fallback: string) =>
+    err?.response?.data?.detail || fallback
+
   const handleUpload = async () => {
-    if (!file) return
+    if (files.length === 0) return
     const formData = new FormData()
-    formData.append('file', file)
+    files.forEach(f => formData.append('files', f))
+    setBusy(true)
+    setError(null)
     try {
       const r = await api.post('/import/preview', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
@@ -77,52 +105,35 @@ export default function ImportPage() {
       setPreview(r.data)
       setStep(2)
     } catch (err) {
-      console.error(err)
+      setError(apiError(err, 'Upload failed — check the files and try again.'))
+    } finally {
+      setBusy(false)
     }
   }
 
   const handleProcess = async () => {
-    if (!file || !selectedAccountId) return
+    if (files.length === 0 || !selectedAccountId) return
     const formData = new FormData()
-    formData.append('file', file)
+    files.forEach(f => formData.append('files', f))
     formData.append('account_id', selectedAccountId.toString())
-    if (preview?.file_type === 'pdf') {
-      try {
-        const r = await api.post('/import/process', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        })
-        setImportResult(r.data)
-        if (r.data.duplicates_flagged > 0) {
-          setStep(3)
-        } else if (r.data.auto_categorised > 0) {
-          setStep(4)
-        } else if (r.data.uncategorised_ids.length > 0) {
-          await fetchUncategorised(r.data.uncategorised_ids)
-          setStep(5)
-        } else {
-          setStep(5)
-        }
-      } catch (err) {
-        console.error(err)
-      }
-      return
+    if (preview && preview.file_type !== 'pdf') {
+      formData.append('date_column', dateCol)
+      formData.append('description_column', descCol)
+      if (amountCol && amountCol !== '__none__') formData.append('amount_column', amountCol)
+      if (debitCol && debitCol !== '__none__') formData.append('debit_column', debitCol)
+      if (creditCol && creditCol !== '__none__') formData.append('credit_column', creditCol)
+      if (balanceCol && balanceCol !== '__none__') formData.append('balance_column', balanceCol)
+      formData.append('date_format', dateFormat)
+      formData.append('has_header', hasHeader.toString())
+      formData.append('save_profile', 'true')
     }
-    formData.append('date_column', dateCol)
-    formData.append('description_column', descCol)
-    if (amountCol && amountCol !== '__none__') formData.append('amount_column', amountCol)
-    if (debitCol && debitCol !== '__none__') formData.append('debit_column', debitCol)
-    if (creditCol && creditCol !== '__none__') formData.append('credit_column', creditCol)
-    if (balanceCol && balanceCol !== '__none__') formData.append('balance_column', balanceCol)
-    formData.append('date_format', dateFormat)
-    formData.append('has_header', hasHeader.toString())
-    formData.append('save_profile', 'true')
-
+    setBusy(true)
+    setError(null)
     try {
       const r = await api.post('/import/process', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
       setImportResult(r.data)
-
       if (r.data.duplicates_flagged > 0) {
         setStep(3)
       } else if (r.data.auto_categorised > 0) {
@@ -134,7 +145,9 @@ export default function ImportPage() {
         setStep(5)
       }
     } catch (err) {
-      console.error(err)
+      setError(apiError(err, 'Import failed — nothing was committed.'))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -204,6 +217,12 @@ export default function ImportPage() {
         ))}
       </div>
 
+      {error && (
+        <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30">
+          <p className="text-xs text-red-300">{error}</p>
+        </div>
+      )}
+
       {/* Step 0: Account Selection */}
       {step === 0 && (
         <Card className="bg-[#1a1a1a] border-border/50">
@@ -259,7 +278,7 @@ export default function ImportPage() {
       {step === 1 && (
         <Card className="bg-[#1a1a1a] border-border/50">
           <CardHeader>
-            <CardTitle className="text-sm">Upload CSV or PDF Statement</CardTitle>
+            <CardTitle className="text-sm">Upload CSVs and/or PDF Statements</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div
@@ -267,119 +286,178 @@ export default function ImportPage() {
               onDragOver={e => e.preventDefault()}
               onDrop={e => {
                 e.preventDefault()
-                const f = e.dataTransfer.files[0]
-                if (f) setFile(f)
+                addFiles(e.dataTransfer.files)
               }}
               onClick={() => document.getElementById('csv-input')?.click()}
             >
               <Upload className="h-10 w-10 mx-auto mb-3 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
-                {file ? file.name : 'Drop CSV or PDF statement here or click to browse'}
+                Drop CSV or PDF statements here or click to browse — as many
+                as you like (up to 100 files / 50 MB), all for this account
               </p>
               <input
                 id="csv-input"
                 type="file"
                 accept=".csv,.pdf"
+                multiple
                 className="hidden"
-                onChange={e => setFile(e.target.files?.[0] || null)}
+                onChange={e => {
+                  if (e.target.files) addFiles(e.target.files)
+                  e.target.value = ''
+                }}
               />
             </div>
-            <div className="flex justify-between">
-              <Button variant="outline" onClick={() => setStep(0)}>Back</Button>
-              <Button onClick={handleUpload} disabled={!file}>Continue</Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Step 2: Mapping (CSV) / parsed preview (PDF) */}
-      {step === 2 && preview && preview.file_type === 'pdf' && (
-        <Card className="bg-[#1a1a1a] border-border/50">
-          <CardHeader>
-            <CardTitle className="text-sm">
-              Statement Preview — {preview.total_rows} transactions parsed
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {preview.warnings.length > 0 && (
-              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 space-y-1">
-                {preview.warnings.map((w, i) => (
-                  <p key={i} className="text-xs text-amber-300">{w}</p>
-                ))}
+            {files.length > 0 && (
+              <div className="space-y-1 max-h-[240px] overflow-y-auto">
                 <p className="text-xs text-muted-foreground">
-                  Check the rows below before importing — duplicates are
-                  still detected and skipped in the next step.
+                  {files.length} file{files.length === 1 ? '' : 's'} selected
                 </p>
+                {files.map((f, i) => (
+                  <div key={`${f.name}-${i}`} className="flex items-center justify-between p-2 bg-[#111] rounded-lg">
+                    <p className="text-xs truncate">{f.name}</p>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs text-muted-foreground">
+                        {(f.size / 1024).toFixed(0)} KB
+                      </span>
+                      <Button
+                        size="sm" variant="ghost"
+                        onClick={() => setFiles(prev => prev.filter((_, j) => j !== i))}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                <Button size="sm" variant="ghost" onClick={() => setFiles([])}>
+                  Clear all
+                </Button>
               </div>
             )}
-            <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border/50">
-                    <th className="text-left py-2 px-2 text-muted-foreground">Date</th>
-                    <th className="text-left py-2 px-2 text-muted-foreground">Description</th>
-                    <th className="text-right py-2 px-2 text-muted-foreground">Money Out</th>
-                    <th className="text-right py-2 px-2 text-muted-foreground">Money In</th>
-                    <th className="text-right py-2 px-2 text-muted-foreground">Balance</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {preview.pdf_rows.map((row, i) => (
-                    <tr key={i} className="border-b border-border/20">
-                      <td className="py-1.5 px-2 whitespace-nowrap">{row.date}</td>
-                      <td className="py-1.5 px-2">{row.description}</td>
-                      <td className="py-1.5 px-2 text-right">
-                        {row.amount < 0 ? `£${Math.abs(row.amount).toFixed(2)}` : ''}
-                      </td>
-                      <td className="py-1.5 px-2 text-right text-green-400">
-                        {row.amount > 0 ? `£${row.amount.toFixed(2)}` : ''}
-                      </td>
-                      <td className="py-1.5 px-2 text-right text-muted-foreground">
-                        {row.balance !== null ? `£${row.balance.toFixed(2)}` : ''}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
             <div className="flex justify-between">
-              <Button variant="outline" onClick={() => setStep(1)}>Back</Button>
-              <Button onClick={handleProcess} disabled={preview.total_rows === 0}>
-                Import {preview.total_rows} Transactions
+              <Button variant="outline" onClick={() => setStep(0)}>Back</Button>
+              <Button onClick={handleUpload} disabled={files.length === 0 || busy}>
+                {busy ? 'Reading files…' : 'Continue'}
               </Button>
             </div>
           </CardContent>
         </Card>
       )}
 
-      {step === 2 && preview && preview.file_type !== 'pdf' && (
+      {/* Step 2: combined preview; mapping when the batch has CSVs */}
+      {step === 2 && preview && (
         <Card className="bg-[#1a1a1a] border-border/50">
           <CardHeader>
-            <CardTitle className="text-sm">Column Mapping</CardTitle>
+            <CardTitle className="text-sm">
+              Import Preview — {preview.total_rows} transactions from{' '}
+              {preview.files.filter(f => !f.error).length} of {preview.files.length} files
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {/* Preview table */}
-            <div className="overflow-x-auto">
+            {/* Per-file summary */}
+            <div className="overflow-x-auto max-h-[260px] overflow-y-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-border/50">
-                    {preview.headers.map((h, i) => (
-                      <th key={i} className="text-left py-2 px-2 text-muted-foreground">{h || `Col ${i}`}</th>
-                    ))}
+                    <th className="text-left py-2 px-2 text-muted-foreground">File</th>
+                    <th className="text-right py-2 px-2 text-muted-foreground">Transactions</th>
+                    <th className="text-left py-2 px-2 text-muted-foreground">Date Range</th>
+                    <th className="text-left py-2 px-2 text-muted-foreground">Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.rows.slice(0, 5).map((row, ri) => (
-                    <tr key={ri} className="border-b border-border/20">
-                      {row.map((cell, ci) => (
-                        <td key={ci} className="py-1.5 px-2">{cell}</td>
-                      ))}
+                  {preview.files.map((f, i) => (
+                    <tr key={i} className="border-b border-border/20">
+                      <td className="py-1.5 px-2">{f.filename}</td>
+                      <td className="py-1.5 px-2 text-right">{f.error ? '—' : f.total_rows}</td>
+                      <td className="py-1.5 px-2 whitespace-nowrap text-muted-foreground">
+                        {f.date_from ? `${f.date_from} → ${f.date_to}` : ''}
+                      </td>
+                      <td className="py-1.5 px-2">
+                        {f.error ? (
+                          <span className="text-red-300">Excluded: {f.error}</span>
+                        ) : f.warnings.length > 0 ? (
+                          <span className="text-amber-300">{f.warnings.join(' ')}</span>
+                        ) : (
+                          <span className="text-green-400">OK</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
 
+            {preview.warnings.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Warnings above are per file — check those statements before
+                importing. Duplicates (including overlaps between files in
+                this batch) are detected and skipped in the next step.
+              </p>
+            )}
+
+            {/* Combined parsed rows (PDFs) */}
+            {preview.pdf_rows.length > 0 && (
+              <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border/50">
+                      <th className="text-left py-2 px-2 text-muted-foreground">Date</th>
+                      <th className="text-left py-2 px-2 text-muted-foreground">Description</th>
+                      <th className="text-right py-2 px-2 text-muted-foreground">Money Out</th>
+                      <th className="text-right py-2 px-2 text-muted-foreground">Money In</th>
+                      <th className="text-right py-2 px-2 text-muted-foreground">Balance</th>
+                      <th className="text-left py-2 px-2 text-muted-foreground">Source File</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.pdf_rows.map((row, i) => (
+                      <tr key={i} className="border-b border-border/20">
+                        <td className="py-1.5 px-2 whitespace-nowrap">{row.date}</td>
+                        <td className="py-1.5 px-2">{row.description}</td>
+                        <td className="py-1.5 px-2 text-right">
+                          {row.amount < 0 ? `£${Math.abs(row.amount).toFixed(2)}` : ''}
+                        </td>
+                        <td className="py-1.5 px-2 text-right text-green-400">
+                          {row.amount > 0 ? `£${row.amount.toFixed(2)}` : ''}
+                        </td>
+                        <td className="py-1.5 px-2 text-right text-muted-foreground">
+                          {row.balance !== null ? `£${row.balance.toFixed(2)}` : ''}
+                        </td>
+                        <td className="py-1.5 px-2 text-muted-foreground">{row.source_file}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Column mapping (applies to every CSV in the batch) */}
+            {preview.file_type !== 'pdf' && (
+              <div className="space-y-4">
+                <p className="text-xs text-muted-foreground">
+                  Column mapping — applies to every CSV in this batch
+                  (sample from the first CSV):
+                </p>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-border/50">
+                        {preview.headers.map((h, i) => (
+                          <th key={i} className="text-left py-2 px-2 text-muted-foreground">{h || `Col ${i}`}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {preview.rows.slice(0, 5).map((row, ri) => (
+                        <tr key={ri} className="border-b border-border/20">
+                          {row.map((cell, ci) => (
+                            <td key={ci} className="py-1.5 px-2">{cell}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
             {/* Mapping dropdowns */}
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
               <div className="space-y-1">
@@ -472,9 +550,20 @@ export default function ImportPage() {
               </div>
             </div>
 
+              </div>
+            )}
+
             <div className="flex justify-between">
               <Button variant="outline" onClick={() => setStep(1)}>Back</Button>
-              <Button onClick={handleProcess} disabled={!dateCol || !descCol}>Continue</Button>
+              <Button
+                onClick={handleProcess}
+                disabled={
+                  busy || preview.total_rows === 0 ||
+                  (preview.file_type !== 'pdf' && (!dateCol || !descCol))
+                }
+              >
+                {busy ? 'Importing…' : `Import ${preview.total_rows} Transactions`}
+              </Button>
             </div>
           </CardContent>
         </Card>
@@ -492,7 +581,8 @@ export default function ImportPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Skip?</TableHead>
-                  <TableHead>CSV Row</TableHead>
+                  <TableHead>Row</TableHead>
+                  <TableHead>Source File</TableHead>
                   <TableHead>Date</TableHead>
                   <TableHead>Description</TableHead>
                   <TableHead>Amount</TableHead>
@@ -514,6 +604,7 @@ export default function ImportPage() {
                       />
                     </TableCell>
                     <TableCell>{dup.csv_row}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{dup.source_file}</TableCell>
                     <TableCell>{dup.date}</TableCell>
                     <TableCell className="max-w-[200px] truncate">{dup.description}</TableCell>
                     <TableCell>£{Math.abs(dup.amount).toFixed(2)}</TableCell>
@@ -543,6 +634,17 @@ export default function ImportPage() {
               <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 space-y-1">
                 {importResult.warnings.map((w, i) => (
                   <p key={i} className="text-xs text-amber-300">{w}</p>
+                ))}
+              </div>
+            )}
+            {importResult.files && importResult.files.length > 1 && (
+              <div className="space-y-1 max-h-[200px] overflow-y-auto">
+                {importResult.files.map((f, i) => (
+                  <p key={i} className="text-xs text-muted-foreground">
+                    {f.filename}: {f.error
+                      ? <span className="text-red-300">excluded — {f.error}</span>
+                      : `${f.imported} imported, ${f.duplicates_flagged} duplicates skipped`}
+                  </p>
                 ))}
               </div>
             )}
@@ -610,7 +712,7 @@ export default function ImportPage() {
             )}
             <div className="flex justify-between">
               <Button variant="outline" onClick={() => setStep(4)}>Back</Button>
-              <Button onClick={() => setStep(0)}>Start New Import</Button>
+              <Button onClick={() => { setFiles([]); setPreview(null); setImportResult(null); setStep(0) }}>Start New Import</Button>
             </div>
           </CardContent>
         </Card>

@@ -295,16 +295,40 @@ export interface StatementPreviewRow {
   description: string
   amount: number // signed: + in, - out
   balance: number | null
+  source_file?: string | null
+}
+
+export interface ImportFilePreview {
+  filename: string
+  file_type: 'csv' | 'pdf'
+  total_rows: number
+  date_from: string | null
+  date_to: string | null
+  warnings: string[]
+  unparsed_lines: number
+  error: string | null
 }
 
 export interface CSVPreviewResponse {
   headers: string[]
   rows: string[][]
   total_rows: number
-  file_type: 'csv' | 'pdf'
+  file_type: 'csv' | 'pdf' | 'mixed'
   pdf_rows: StatementPreviewRow[]
   warnings: string[]
   unparsed_lines: number
+  files: ImportFilePreview[]
+}
+
+export interface ImportFileResult {
+  filename: string
+  file_type: 'csv' | 'pdf'
+  total_rows: number
+  imported: number
+  duplicates_flagged: number
+  warnings: string[]
+  unparsed_lines: number
+  error: string | null
 }
 
 export interface ImportResult {
@@ -318,6 +342,7 @@ export interface ImportResult {
   internal_transfers_detected?: number
   warnings?: string[]
   unparsed_lines?: number
+  files?: ImportFileResult[]
 }
 
 export interface DuplicateCandidate {
@@ -329,6 +354,7 @@ export interface DuplicateCandidate {
   existing_date: string
   existing_description: string
   existing_amount: number
+  source_file?: string | null
 }
 
 export type Tier = 'Essential' | 'Optional' | 'Discretionary' | 'Savings' | 'Transfer'

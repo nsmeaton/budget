@@ -244,3 +244,17 @@ PDF statement import (14 Dec 2026, not yet deployed):
   identical for CSV and PDF. Tests: backend 210 passing (12 new in
   test_import_pdf.py, synthetic PDFs; 28 pre-existing failures
   unchanged), frontend 60 passing, build clean.
+
+Multi-file import (14 Dec 2026, not yet deployed):
+- Wizard upload accepts many files at once (drag-drop/picker, PDF+CSV
+  mixed, one account; cap 100 files / 50 MB total, clear error).
+  Combined preview: per-file summary (rows, date range, warnings or
+  exclusion reason) + combined parsed table with source file; CSV
+  column mapping applies to every CSV in the batch. A file that fails
+  to parse is excluded with its reason, not fatal (400 only if all fail).
+- `_import_batch` core: duplicates vs DB and within the batch
+  (overlapping statements / same file twice dedupe), per-file
+  UploadedFile records + per-file result counts, one commit, transfer
+  detection once at the end. Legacy single `file` field still accepted.
+- Tests: backend 220 passing (10 new in test_import_multi.py; 28
+  pre-existing failures unchanged), frontend 60 passing, build clean.

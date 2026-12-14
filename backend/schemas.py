@@ -245,18 +245,34 @@ class StatementPreviewRow(BaseModel):
     description: str
     amount: float  # signed: + in, - out
     balance: Optional[float] = None
+    source_file: Optional[str] = None
+
+class ImportFilePreview(BaseModel):
+    """Per-file summary in a (possibly multi-file) import preview."""
+    filename: str
+    file_type: str  # "csv" | "pdf"
+    total_rows: int = 0
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    warnings: List[str] = []
+    unparsed_lines: int = 0
+    # Set when the file could not be parsed; it is excluded from the
+    # batch rather than failing the whole upload.
+    error: Optional[str] = None
 
 class CSVPreviewResponse(BaseModel):
     headers: List[str] = []
     rows: List[List[str]] = []
     total_rows: int
     # "csv" uses headers/rows + column mapping; "pdf" is pre-parsed
-    # into pdf_rows and skips mapping. warnings carry balance-chain
-    # breaks / unparsed-line counts so a mis-parse is visible first.
+    # into pdf_rows and skips mapping; "mixed" is both (mapping applies
+    # to the CSV files). warnings carry balance-chain breaks /
+    # unparsed-line counts so a mis-parse is visible first.
     file_type: str = "csv"
     pdf_rows: List[StatementPreviewRow] = []
     warnings: List[str] = []
     unparsed_lines: int = 0
+    files: List[ImportFilePreview] = []
 
 class ImportMappingRequest(BaseModel):
     account_id: int
@@ -279,6 +295,18 @@ class DuplicateCandidate(BaseModel):
     existing_date: str
     existing_description: str
     existing_amount: float
+    source_file: Optional[str] = None
+
+class ImportFileResult(BaseModel):
+    """Per-file outcome of a (possibly multi-file) import."""
+    filename: str
+    file_type: str  # "csv" | "pdf"
+    total_rows: int = 0
+    imported: int = 0
+    duplicates_flagged: int = 0
+    warnings: List[str] = []
+    unparsed_lines: int = 0
+    error: Optional[str] = None
 
 class ImportResult(BaseModel):
     total_rows: int
@@ -291,6 +319,7 @@ class ImportResult(BaseModel):
     internal_transfers_detected: int = 0
     warnings: List[str] = []
     unparsed_lines: int = 0
+    files: List[ImportFileResult] = []
 
 class ImportConfirmRequest(BaseModel):
     """Confirm which duplicates to skip."""
