@@ -214,6 +214,94 @@ def test_report_and_csv_summary(tmp_path=None):
         assert "Netflix,monthly" in Path(path).read_text()
 
 
+def test_real_layout_moneyout_sidebar_footer():
+    # Headers extract as Moneyout/Moneyin; sidebar + footer small
+    # print merge around the table; boilerplate mentions 2007.
+    page = [
+        [(20, 825, "We issue our cards since 2007")],
+        [(150, 820, "Statement 28 April 2026 to 27 May 2026")],
+        [(20, 800, "Summary"), (150, 800, "Date"),
+         (220, 800, "Description"), (400, 800, "Moneyout"),
+         (470, 800, "Moneyin"), (540, 800, "Balance")],
+        [(20, 780, "Account name"), (150, 780, "28 April"),
+         (220, 780, "BROUGHT FORWARD"), (545, 780, "136.01 OD")],
+        [(20, 760, "Sort code 00-00-00"), (150, 760, "29 April"),
+         (220, 760, "ACME PAYROLL LIMITED"),
+         (475, 760, "2,000.00"), (545, 760, "1,863.99")],
+        [(20, 740, "Page number 1 of 1"), (150, 740, "30 April"),
+         (220, 740, "TESCO STORES"),
+         (415, 740, "25.00"), (545, 740, "1,838.99")],
+        [(20, 720, "S"), (545, 720, "1,838.99")],
+        [(20, 700, "Statement closing balance 1,838.99 S"),
+         (150, 700, "Abbreviations: S Sub Total (Intermediate Balance)")],
+        [(150, 680, "Details of overdraft interest rates overleaf. "
+                    "1 May FAKE SHOP 999.99")],
+    ]
+    parsed = rf.parse_pdf_statement(make_positioned_pdf([page]))
+    assert [(t.date, t.description, t.amount)
+            for t in parsed.transactions] == [
+        (date(2026, 4, 29), "ACME PAYROLL LIMITED", 2000.00),
+        (date(2026, 4, 30), "TESCO STORES", -25.00),
+    ]
+    assert parsed.closing_balance == 1838.99
+    assert parsed.warnings == []
+
+
+def test_months_filter_and_range_report():
+    import contextlib, io, tempfile, os
+    files = []
+    with tempfile.TemporaryDirectory() as tmp:
+        # Ancient statements (2020) + recent (2026): default 18-month
+        # window must exclude the ancient recurring item.
+        for year in (2020, 2026):
+            balance = 1000.00
+            for month in (1, 2, 3):
+                rows = [(1, "DIRECT DEBIT NETFLIX.COM", -10.99),
+                        (25, "ACME PAYROLL LIMITED", 2500.00)]
+                if year == 2020:
+                    rows.append((5, "DIRECT DEBIT ANCIENT GYM", -30.00))
+                pdf, balance = coop_statement(year, month, rows,
+                                              opening=balance)
+                path = os.path.join(tmp, f"{year}-{month}.pdf")
+                Path(path).write_bytes(pdf)
+                files.append(path)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            assert rf.main(files) == 0
+        report = buf.getvalue()
+        assert "Netflix" in report
+        assert "Ancient Gym" not in report
+        assert "last 18 months" in report
+        assert "of 15 transactions" in report
+        assert "3 of 6 files in range" in report
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            assert rf.main(files + ["--months", "0"]) == 0
+        assert "Ancient Gym" in buf.getvalue()
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            assert rf.main(files + ["--since", "2026-02-01"]) == 0
+        report = buf.getvalue()
+        assert "--since" in report and "Ancient Gym" not in report
+
+
+def test_warnings_aggregated_and_truncated():
+    warnings = [f"stmt{i}.pdf: no transactions parsed" for i in range(50)]
+    warnings += [f"s{i}.pdf: 20 line(s) looked like transactions but "
+                 f"couldn't be parsed and were NOT imported."
+                 for i in range(5)]
+    warnings.append("x.pdf: Balance doesn't chain at 2026-01-01 '"
+                    + "Y" * 500 + "': expected £1.00")
+    lines = rf.summarise_warnings(warnings)
+    text = "\n".join(lines)
+    assert "50 file(s) with no transactions parsed" in text
+    assert "100 unparsed transaction-like line(s) across 5 file(s)" in text
+    assert len(lines) < 15
+    assert all(len(line) < 200 for line in lines)
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(list(globals().items())):
