@@ -28,3 +28,9 @@ Thumbs.db
 
 # Environment
 .env
+
+# Bank statements / personal financial data — never commit
+statements/
+*.pdf
+*.csv
+!backend/merchants.json
