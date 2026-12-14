@@ -53,6 +53,30 @@ def parse_amount(value: str) -> Optional[float]:
         return None
 
 
+# Cell values that mark a row as the real header row. Some banks (Co-op)
+# put a title line above the headers and a footer line below the data;
+# without detection the preview treats the title as the header row, which
+# leaves the mapping dropdowns with a single column.
+HEADER_CELLS = {
+    "date", "transaction date", "description", "details", "type",
+    "money in", "money out", "paid in", "paid out", "amount", "value",
+    "debit", "credit", "balance",
+}
+
+
+def detect_header_row(rows: list, max_scan: int = 10) -> Optional[int]:
+    """Index of the first row that looks like a header row, or None.
+
+    A row qualifies when at least two of its cells are known header names.
+    Title/preamble lines are single free-text cells, so they never match.
+    """
+    for idx, row in enumerate(rows[:max_scan]):
+        cells = {c.strip().strip(":").lower() for c in row}
+        if len(cells & HEADER_CELLS) >= 2:
+            return idx
+    return None
+
+
 @router.post("/preview", response_model=CSVPreviewResponse)
 async def preview_csv(
     file: UploadFile = File(...),
@@ -67,9 +91,12 @@ async def preview_csv(
     if not rows:
         raise HTTPException(status_code=400, detail="CSV is empty")
 
-    headers = rows[0] if rows else []
-    preview_rows = rows[1:6] if len(rows) > 1 else []
-    total = len(rows) - 1  # Exclude header
+    header_idx = detect_header_row(rows)
+    if header_idx is None:
+        header_idx = 0
+    headers = rows[header_idx]
+    preview_rows = rows[header_idx + 1:header_idx + 6]
+    total = len(rows) - header_idx - 1  # Exclude preamble and header
 
     # Store the full content for later import
     session_id = str(id(content))
@@ -161,7 +188,11 @@ async def process_import(
     reader = csv.reader(io.StringIO(text))
     rows = list(reader)
     if req.has_header and rows:
-        rows = rows[1:]
+        # Skip any preamble (e.g. a bank title line) plus the header row.
+        # Footer lines below the data need no handling: their date cell
+        # doesn't parse, so the row loop skips them.
+        header_idx = detect_header_row(rows)
+        rows = rows[(header_idx if header_idx is not None else 0) + 1:]
 
     # Store encrypted file
     from cryptography.fernet import Fernet
