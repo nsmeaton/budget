@@ -195,9 +195,12 @@ async def preview_csv(
             has_pdf = True
             try:
                 parsed = parse_pdf_statement(content)
-            except ValueError as exc:
+            except Exception as exc:
+                # Any parse failure excludes this file with a readable
+                # reason — never 500 the whole batch.
                 file_previews.append(ImportFilePreview(
-                    filename=filename, file_type="pdf", error=str(exc)))
+                    filename=filename, file_type="pdf",
+                    error=f"Could not parse this PDF: {exc}"))
                 continue
             if not parsed.transactions:
                 reason = " ".join(parsed.warnings) or \
@@ -232,7 +235,7 @@ async def preview_csv(
             has_csv = True
             try:
                 file_headers, data_rows = _csv_rows(content)
-            except ValueError as exc:
+            except Exception as exc:
                 file_previews.append(ImportFilePreview(
                     filename=filename, file_type="csv", error=str(exc)))
                 continue
@@ -581,10 +584,11 @@ async def process_import(
         if _is_pdf(filename, content):
             try:
                 parsed = parse_pdf_statement(content)
-            except ValueError as exc:
+            except Exception as exc:
                 batches.append({
                     "filename": filename, "file_type": "pdf",
-                    "raw_bytes": content, "rows": [], "error": str(exc),
+                    "raw_bytes": content, "rows": [],
+                    "error": f"Could not parse this PDF: {exc}",
                 })
                 continue
             if not parsed.transactions:
@@ -615,7 +619,7 @@ async def process_import(
         else:
             try:
                 parsed_rows, total = _parse_csv_rows(content, req)
-            except ValueError as exc:
+            except Exception as exc:
                 batches.append({
                     "filename": filename, "file_type": "csv",
                     "raw_bytes": content, "rows": [], "error": str(exc),

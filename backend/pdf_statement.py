@@ -104,10 +104,45 @@ def _open_reader(pdf_bytes: bytes):
         raise ValueError(f"Could not read PDF: {exc}") from exc
 
 
+def _pdfminer_pages(pdf_bytes: bytes) -> list:
+    """LTPage layouts via pdfminer.six.
+
+    Fallback extractor: real Co-op statements use the abbreviated
+    /A85 stream filter (in the ToUnicode CMap), which pypdf 7
+    rejects with DeprecationError. pdfminer.six accepts the
+    abbreviated filter names (/A85, /AHx, /Fl, /LZW, ...).
+    """
+    from pdfminer.high_level import extract_pages
+    from pdfminer.pdfdocument import PDFPasswordIncorrect
+    try:
+        return list(extract_pages(io.BytesIO(pdf_bytes)))
+    except PDFPasswordIncorrect as exc:
+        raise ValueError("PDF is password-protected") from exc
+    except Exception as exc:
+        raise ValueError(f"Could not read PDF: {exc}") from exc
+
+
+def _pdfminer_text_pages(pdf_bytes: bytes) -> list:
+    from pdfminer.layout import LTTextContainer
+    pages = []
+    for page in _pdfminer_pages(pdf_bytes):
+        chunks = [el.get_text() for el in page
+                  if isinstance(el, LTTextContainer)]
+        pages.append("".join(chunks))
+    return pages
+
+
 def extract_text_pages(pdf_bytes: bytes) -> list:
-    """Text per page via pypdf. Raises ValueError on unreadable PDF."""
-    reader = _open_reader(pdf_bytes)
-    return [(page.extract_text() or "") for page in reader.pages]
+    """Text per page. pypdf first, pdfminer.six fallback (e.g. /A85
+    streams pypdf 7 refuses). Raises ValueError on unreadable PDF."""
+    try:
+        reader = _open_reader(pdf_bytes)
+        return [(page.extract_text() or "") for page in reader.pages]
+    except Exception:
+        # Includes pypdf 7 DeprecationError on /A85 streams. If the
+        # PDF is genuinely unreadable/password-protected, pdfminer
+        # raises the readable ValueError instead.
+        return _pdfminer_text_pages(pdf_bytes)
 
 
 # Rough Helvetica advance widths (fractions of font size) — enough to
@@ -131,12 +166,7 @@ def _text_width(text: str, size: float) -> float:
     return width * (size or 10.0)
 
 
-def extract_positioned_pages(pdf_bytes: bytes) -> list:
-    """Positioned text fragments per page: [{text, x, y, size, right}].
-
-    Coordinates are PDF user space (origin bottom-left). Raises
-    ValueError on unreadable PDF, like extract_text_pages.
-    """
+def _pypdf_positioned_pages(pdf_bytes: bytes) -> list:
     reader = _open_reader(pdf_bytes)
     pages = []
     for page in reader.pages:
@@ -159,12 +189,84 @@ def extract_positioned_pages(pdf_bytes: bytes) -> list:
                 "right": x + _text_width(stripped, font_size),
             })
 
-        try:
-            page.extract_text(visitor_text=visitor)
-        except Exception:
-            fragments = []
+        # No swallow: a failure here (e.g. /A85) must trigger the
+        # pdfminer fallback in extract_positioned_pages, not silently
+        # degrade to text-only parsing.
+        page.extract_text(visitor_text=visitor)
         pages.append(fragments)
     return pages
+
+
+def _pdfminer_positioned_pages(pdf_bytes: bytes) -> list:
+    """Positioned fragments from pdfminer LTChars.
+
+    Chars are grouped into lines by y, then split into fragments at
+    wide x gaps (column breaks); ordinary word spaces stay inside a
+    fragment so 'Money out', '28 April' and '136.01 OD' survive as
+    single fragments, matching the pypdf visitor output shape.
+    """
+    from pdfminer.layout import LTChar
+
+    def collect(element, chars):
+        if isinstance(element, LTChar):
+            chars.append(element)
+        elif hasattr(element, "__iter__"):
+            for child in element:
+                collect(child, chars)
+
+    pages = []
+    for page in _pdfminer_pages(pdf_bytes):
+        chars = []
+        collect(page, chars)
+        # Group into visual lines (top first).
+        lines = []
+        for ch in sorted(chars, key=lambda c: -c.y0):
+            tol = max(2.0, (ch.size or 10.0) * 0.4)
+            if lines and abs(lines[-1][0].y0 - ch.y0) <= tol:
+                lines[-1].append(ch)
+            else:
+                lines.append([ch])
+        fragments = []
+        for line in lines:
+            line.sort(key=lambda c: c.x0)
+            current = [line[0]]
+            for ch in line[1:]:
+                prev = current[-1]
+                gap = ch.x0 - prev.x1
+                # Column break: much wider than a word space.
+                if gap > max(6.0, (ch.size or 10.0) * 0.8):
+                    fragments.append(current)
+                    current = [ch]
+                else:
+                    current.append(ch)
+            fragments.append(current)
+        page_fragments = []
+        for group in fragments:
+            text = "".join(c.get_text() for c in group).strip()
+            if not text:
+                continue
+            page_fragments.append({
+                "text": re.sub(r"\s+", " ", text),
+                "x": group[0].x0,
+                "y": group[0].y0,
+                "size": group[0].size or 10.0,
+                "right": group[-1].x1,
+            })
+        pages.append(page_fragments)
+    return pages
+
+
+def extract_positioned_pages(pdf_bytes: bytes) -> list:
+    """Positioned text fragments per page: [{text, x, y, size, right}].
+
+    Coordinates are PDF user space (origin bottom-left). pypdf first,
+    pdfminer.six fallback (e.g. /A85 streams). Raises ValueError on
+    unreadable PDF, like extract_text_pages.
+    """
+    try:
+        return _pypdf_positioned_pages(pdf_bytes)
+    except Exception:
+        return _pdfminer_positioned_pages(pdf_bytes)
 
 
 def _parse_leading_date(line: str, default_year: Optional[int]):

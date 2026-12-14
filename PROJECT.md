@@ -279,3 +279,20 @@ PDF sign detection fix (14 Dec 2026, not yet deployed):
 - Tests: backend 227 passing (7 new in test_import_pdf_columns.py,
   synthetic positioned PDFs; 28 pre-existing failures unchanged),
   frontend 60 passing, build clean.
+
+PDF /A85 crash fix (14 Dec 2026, not yet deployed):
+- Real Co-op PDFs use the abbreviated /A85 stream filter (ToUnicode
+  CMap); pypdf 7 removed abbreviated filter names and raised
+  DeprecationError in extract_text, 500ing the preview.
+- `pdf_statement.py`: pypdf stays primary; on any extraction failure
+  it falls back to pdfminer.six (accepts /A85 etc.) for both text and
+  positioned fragments (LTChar grouping: lines by y, fragments split
+  at column-width x gaps), so column-position parsing still works.
+  pdfminer.six==20260107 added to requirements (Python >=3.10; Pi is
+  3.11) — deploy needs `venv/bin/pip install -r backend/requirements.txt`.
+- Import router: preview/process now catch ALL per-file parse
+  exceptions (PDF and CSV), excluding that file with a readable
+  reason; 400 with reasons only if every file fails.
+- Tests: backend 233 passing (6 new in test_import_pdf_a85.py incl.
+  hand-crafted /A85 statement + batch-survives-crash; 28 pre-existing
+  failures unchanged), frontend 60 passing.

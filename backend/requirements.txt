@@ -9,3 +9,6 @@ python-jose[cryptography]==3.3.0
 cryptography==43.0.1
 aiofiles==24.1.0
 pypdf==7.4.0
+# Fallback PDF extractor: pypdf 7 rejects abbreviated stream filters
+# (/A85 etc.) that real Co-op statements use; pdfminer.six accepts them.
+pdfminer.six==20260107
