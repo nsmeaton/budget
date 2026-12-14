@@ -5,6 +5,8 @@ import { usePrivacy } from '@/contexts/PrivacyContext'
 import { formatCurrency, maskedCurrency, formatPercent, monthLabel, MASKED_AMOUNT } from '@/lib/utils'
 import { TIER_CHART_COLORS } from '@/components/shared/TierBadge'
 import api from '@/api/client'
+import AccountFilter, { accountParams } from '@/components/shared/AccountFilter'
+import { ReportExclusionsNote } from '@/components/shared/ReportFlags'
 import type { DashboardResponse } from '@/types'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell,
@@ -18,14 +20,15 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardResponse | null>(null)
   const [topCategories, setTopCategories] = useState<{category_name: string, total: number, percentage: number}[]>([])
   const [loading, setLoading] = useState(true)
+  const [accountFilter, setAccountFilter] = useState('all')
 
   const fc = (amount: number) => maskedCurrency(amount, hideAmounts)
 
   useEffect(() => {
     setLoading(true)
     Promise.all([
-      api.get('/dashboard', { params: dateParams }),
-      api.get('/trends', { params: dateParams }),
+      api.get('/dashboard', { params: { ...dateParams, ...accountParams(accountFilter) } }),
+      api.get('/trends', { params: { ...dateParams, ...accountParams(accountFilter) } }),
     ])
       .then(([dashRes, trendsRes]) => {
         setData(dashRes.data)
@@ -33,7 +36,7 @@ export default function DashboardPage() {
       })
       .catch(console.error)
       .finally(() => setLoading(false))
-  }, [dateParams.date_from, dateParams.date_to])
+  }, [dateParams.date_from, dateParams.date_to, accountFilter])
 
   if (loading) return <div className="text-muted-foreground">Loading dashboard...</div>
   if (!data) return <div className="text-muted-foreground">No data available</div>
@@ -65,7 +68,11 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Dashboard</h1>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <h1 className="text-2xl font-bold">Dashboard</h1>
+        <AccountFilter value={accountFilter} onChange={setAccountFilter} />
+      </div>
+      <ReportExclusionsNote excludedCount={data.excluded_count} internalTransferCount={data.internal_transfer_count} />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">

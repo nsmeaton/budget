@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .database import init_db, SessionLocal
 from .seed import seed_categories
-from .routers import auth, accounts, categories, rules, transactions, import_csv, bank_profiles, dashboard, trends, export
+from .routers import auth, accounts, categories, rules, transactions, import_csv, bank_profiles, dashboard, trends, export, recurring, transfers
 
 
 @asynccontextmanager
@@ -49,6 +49,8 @@ app.include_router(bank_profiles.router)
 app.include_router(dashboard.router)
 app.include_router(trends.router)
 app.include_router(export.router)
+app.include_router(recurring.router)
+app.include_router(transfers.router)
 
 
 @app.get("/api/health")

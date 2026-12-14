@@ -1,0 +1,231 @@
+# Budget App — Project Brief
+
+> Read this file to get full context on the budget app project.
+
+## What Is It
+
+Self-hosted personal finance tracker for Nick. Deployed on a Raspberry Pi 4 (hostname `drpi`, 8GB RAM). Live at `https://192.168.2.198:8443` (self-signed SSL).
+
+## Stack
+
+- **Backend:** Python 3.12 / FastAPI / SQLAlchemy / SQLite
+- **Frontend:** React 18 / Vite / TypeScript / Shadcn-ui / Tailwind / Recharts
+- **Repo:** `git@github.com:nsmeaton/budget.git`
+- **Push command:** `GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no" git push`
+
+## File Layout
+
+```
+budget/
+├── backend/
+│   ├── main.py              # FastAPI app entry point
+│   ├── database.py          # SQLAlchemy engine, session (uses BUDGET_DATA_DIR env)
+│   ├── models.py            # ORM models (User, Account, Transaction, Category, CategoryGroup, Rule)
+│   ├── schemas.py           # Pydantic request/response schemas
+│   ├── auth.py              # JWT auth helpers
+│   ├── seed.py              # Default category/group seeding
+│   ├── routers/
+│   │   ├── auth.py          # Login, setup, user info
+│   │   ├── accounts.py      # Account CRUD
+│   │   ├── bank_profiles.py # CSV column mapping profiles per account
+│   │   ├── categories.py    # Category & group CRUD (sorted by group→name)
+│   │   ├── dashboard.py     # KPI cards, monthly breakdown
+│   │   ├── import_csv.py    # CSV upload, preview, confirm (uses Form() not Pydantic body)
+│   │   ├── rules.py         # Rule CRUD + apply_rules + POST /api/rules/apply-all
+│   │   ├── transactions.py  # CRUD, split, bulk-categorise, bulk-delete
+│   │   ├── trends.py        # Category trends, tier trends, income vs spending, top categories
+│   │   └── export.py        # CSV export
+│   └── tests/               # 160 pytest tests (conftest.py has test DB fixture)
+│       ├── test_auth.py
+│       ├── test_accounts.py
+│       ├── test_categories.py
+│       ├── test_dashboard.py
+│       ├── test_export.py
+│       ├── test_import.py
+│       ├── test_rules.py
+│       ├── test_transactions.py
+│       └── test_trends.py
+├── frontend/
+│   ├── src/
+│   │   ├── App.tsx                    # Routes, providers (Auth, DateRange, Privacy)
+│   │   ├── main.tsx                   # Entry point
+│   │   ├── api/client.ts             # Axios instance with JWT interceptor
+│   │   ├── types/index.ts            # TypeScript types (must stay in sync with schemas.py)
+│   │   ├── lib/utils.ts              # formatCurrency, maskedCurrency, MASKED_AMOUNT
+│   │   ├── contexts/
+│   │   │   ├── AuthContext.tsx        # JWT auth state
+│   │   │   ├── DateRangeContext.tsx   # Global date range filter (year picker)
+│   │   │   └── PrivacyContext.tsx     # Hide amounts toggle (persists to localStorage)
+│   │   ├── components/
+│   │   │   ├── layout/
+│   │   │   │   ├── AppLayout.tsx      # Sidebar + header (privacy toggle = eye icon top-right)
+│   │   │   │   ├── Sidebar.tsx        # Nav links
+│   │   │   │   └── DateRangePicker.tsx
+│   │   │   ├── shared/
+│   │   │   │   ├── AmountDisplay.tsx  # Renders £ amounts (green/red/grey based on tier+direction)
+│   │   │   │   ├── TierBadge.tsx      # Coloured tier pills
+│   │   │   │   ├── EditTransactionModal.tsx
+│   │   │   │   ├── SplitTransactionModal.tsx
+│   │   │   │   └── ConfirmDialog.tsx
+│   │   │   └── ui/                    # Shadcn components (button, card, dialog, select, etc.)
+│   │   └── pages/
+│   │       ├── LoginPage.tsx
+│   │       ├── DashboardPage.tsx      # KPIs, spending chart, savings chart, top categories, breakdown table
+│   │       ├── MonthOverviewPage.tsx  # Month picker, KPIs, 4 charts (2x2), transaction table
+│   │       ├── TrendsPage.tsx         # Line/bar charts for categories, tiers, income vs spending
+│   │       ├── TransactionsPage.tsx   # Filterable/sortable/paginated table, bulk actions
+│   │       ├── ImportPage.tsx         # CSV upload, column mapping, preview, confirm
+│   │       ├── CategoriesPage.tsx     # Category & group management
+│   │       ├── RulesPage.tsx          # Rule management + Apply All Rules button
+│   │       └── AccountsPage.tsx       # Account management with balances
+│   └── e2e/                           # Playwright E2E tests (if set up)
+├── scripts/
+│   └── start.sh                       # Uvicorn launch script
+└── venv/                              # Python virtualenv
+```
+
+## Key Design Decisions
+
+- **Five tiers:** Essential, Optional, Discretionary, Savings, Transfer
+- **Savings & Transfer are neutral** — excluded from spending totals, shown grey in UI
+- **Four income types:** Salary, Bonus, RSU, Investments — income doesn't need a tier
+- **AmountDisplay logic:** Check tier/flow_type *before* direction (was a bug, fixed)
+- **Conflicting rules** (multiple rules match same description) are flagged, not auto-resolved
+- **Privacy toggle:** Eye icon top-right, masks all £ values to `£•••••`, persists to localStorage
+
+## Deploy to Pi
+
+```bash
+cd ~/budget && git pull
+cd frontend && npm run build    # only if frontend changed
+sudo systemctl restart budget
+```
+
+- systemd service: `User=nsmeaton`
+- DB path: `BUDGET_DATA_DIR=/home/nsmeaton/budget/data`
+- SSH deploy key: `~/.ssh/id_ed25519`
+
+## Known Gotchas
+
+| Issue | Fix |
+|-------|-----|
+| `<SelectItem value="">` crashes (Radix) | Use `__none__` sentinel, filter before API call |
+| Recharts Tooltip `formatter` type error | Use `(value: any) => formatCurrency(Number(value))` |
+| Recharts Pie label `percent` can be undefined | Use `(percent ?? 0)` + `: any` annotation |
+| Import endpoint expects `Form()` params | Not Pydantic body — it's multipart file upload |
+| Split transactions | Backend expects `{children: [...]}` wrapper, compares absolute amounts, preserves parent sign |
+| Co-Op CSV format | "Money In"/"Money Out" columns (not "Amount"), dates YYYY-MM-DD |
+| Pi git pull diverged | Run `git config pull.rebase true` then `git pull` |
+
+## Tests
+
+- **Backend:** 160 pytest tests — `cd backend && pytest`
+- **Frontend:** 52 vitest tests — `cd frontend && npm test`
+- **E2E:** Playwright suite (in progress)
+- TSconfig excludes test files from production build
+
+## Current State (as of 2026-12-14)
+
+Recurring payments + extended trends shipped (14 Dec 2026, not yet deployed to Pi):
+- `backend/recurring.py` detection (payee normalisation, weekly/fortnightly/
+  4-weekly/monthly/quarterly/annual cadences, weekend-shifted DDs, Feb
+  month-end clamping, price-rise + missed flags); `recurring_payments` table,
+  `Transaction.recurring_payment_id` (init_db migrates existing DBs).
+- Confirm/dismiss only — detection creates suggestions, never auto-accepts.
+  Confirm can optionally create a categorisation Rule.
+- Trends: all categories, rolling 3/12 averages, MoM/YoY movers, recurring
+  vs one-off split (confirmed recurring only), account filter everywhere
+  (Dashboard, Month Overview, Trends, Recurring; Transactions already had it).
+- Tests: backend 158 passing (28 pre-existing failures in import/transactions
+  route ordering, unchanged), frontend 55 passing, production build clean.
+
+Classification intelligence (14 Dec 2026, not yet deployed):
+- Feedback learning: `recurring_payments.aliases` (JSON variant payee keys)
+  + `merchant_name`/`suggested_category` columns (init_db migrates).
+  Detection matches existing rows by exact key, learned alias, fuzzy
+  variant or same merchant (same account/direction) — dismissed variants
+  stay dismissed, confirmed variants auto-link and inherit Nick's
+  category (propagated to uncategorised occurrences only, never
+  overwriting). Pre-fuzzy variant duplicate rows merge (decision wins).
+  PATCH `reset_learned: true` forgets a decision; UI shows aliases,
+  recognised merchant, suggested category, and a reset button.
+- UK merchant knowledge base: `backend/merchants.json` (105 originators:
+  energy, water, council tax generic, TV licence, telecoms/mobile,
+  insurers, streaming, gyms, charities...) + `backend/merchants.py`.
+  Labels/classifies, suggests category (adopted if Nick has one by that
+  name), boosts confidence; expected cadence/payment type are priors only.
+- Fuzzy payee normalisation: core-token equality (generic/company tokens
+  stripped), same-merchant, token Jaccard >= 0.75, difflib >= 0.90 with
+  shared first token. Subset alone never merges (Sky vs Sky Mobile,
+  Amazon Prime vs Amazon Music stay separate). Stdlib only.
+- Seed gained Streaming / TV Licence / Charity / Insurance categories
+  (fresh DBs only; existing DBs just show the suggestion).
+- Tests: backend 174 passing (16 new in test_recurring_classification.py;
+  28 pre-existing failures unchanged), frontend 55 passing, build clean.
+
+Internal transfers + report exclusion (14 Dec 2026, not yet deployed):
+- `Transaction.internal_transfer` / `transfer_counterpart_id` /
+  `transfer_source` (auto_pair|auto_one_sided|manual) /
+  `transfer_override` (internal|not_internal, Nick's decision always
+  wins) and `excluded_from_reports` columns (init_db migrates).
+- `backend/transfers.py`: matched-pair detection (exact amount to the
+  penny — no tolerance, deliberately; window default 3 days, in-leg may
+  post 1 day early; needs a description/classification signal on at
+  least one side so equal-amount coincidences don't pair; one-to-one,
+  best score/nearest date) + strong one-sided detection (existing
+  Transfer tier/flow, own name/savings/other-account/bank-name signals)
+  for when the counterpart account isn't imported. Re-detection clears
+  auto marks only. Runs automatically after CSV import too.
+- Internal transfers count as null and excluded transactions are left
+  out of dashboard, month overview, trends (incl. movers/rolling),
+  category totals and recurring detection. Dashboard/trends responses
+  carry excluded_count + internal_transfer_count; UI shows
+  "N transactions excluded · M internal transfers ignored".
+- UI: Transactions badges + report-status filter + row/bulk toggles +
+  exclude-all-from-payee (normalised payee) + internal-transfer review
+  dialog (unmark/reset); Month Overview badges/toggle/note; Dashboard
+  and Trends notes; recurring occurrences badged. Split children
+  inherit both flags. Confirmed recurring whose occurrences are all
+  excluded/internal keeps its status but stats zero on re-detect.
+- Tests: backend 193 passing (19 new in test_transfers_exclusions.py;
+  28 pre-existing failures unchanged), frontend 60 passing, build clean.
+
+## Previous State (as of 2026-04-22)
+
+No open bugs. All features working. Last features shipped:
+- Top Spending Categories chart on Dashboard
+- Spending by Category pie on Month Overview
+- Category dropdown sorted by group → name
+- Privacy toggle across all pages
+- Apply All Rules (retroactive)
+- Month Overview page with KPIs + charts
+- Bulk delete, sortable headers, page navigation, uncategorised filter
+
+## API Endpoints Quick Reference
+
+| Method | Path | Notes |
+|--------|------|-------|
+| POST | `/api/auth/setup` | First-time user creation |
+| POST | `/api/auth/login` | Returns JWT |
+| GET | `/api/dashboard` | KPIs + monthly breakdown (date_from/date_to params) |
+| GET | `/api/trends` | All-category trends, rolling averages, movers, recurring split (account_id filter) |
+| GET/POST/PUT/DELETE | `/api/transactions` | CRUD + filtering/sorting/pagination |
+| POST | `/api/transactions/{id}/split` | Split into children `{children: [...]}` |
+| POST | `/api/transactions/bulk-categorise` | Bulk update category/tier |
+| DELETE | `/api/transactions/bulk-delete` | Bulk delete by IDs |
+| POST | `/api/import/preview` | Upload CSV, returns preview rows |
+| POST | `/api/import/confirm` | Confirm import |
+| GET/POST/PUT/DELETE | `/api/categories` | Category CRUD (sorted by group→name) |
+| GET/POST | `/api/categories/groups` | Category group CRUD |
+| GET/POST/PUT/DELETE | `/api/rules` | Rule CRUD |
+| POST | `/api/rules/apply-all` | Retroactively apply all rules |
+| GET/POST/PUT/DELETE | `/api/accounts` | Account CRUD |
+| GET | `/api/export` | CSV export |
+| GET | `/api/recurring` | List recurring payments + summary (account_id/status filters) |
+| POST | `/api/recurring/detect` | Run detection, returns suggestions |
+| PATCH | `/api/recurring/{id}` | Confirm/dismiss/rename/recategorise |
+| GET | `/api/transfers` | Internal-transfer review list + summary |
+| POST | `/api/transfers/detect` | Run detection (`window_days`, default 3) |
+| POST | `/api/transfers/{id}/mark|unmark|reset` | Manual override / forget decision |
+| POST | `/api/transactions/bulk-flags` | Bulk exclude/include, mark/unmark internal |
+| POST | `/api/transactions/exclude-matching` | Exclude/include all from same payee |

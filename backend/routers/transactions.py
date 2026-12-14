@@ -10,7 +10,10 @@ from ..models import Transaction, Account, Category, User
 from ..schemas import (
     TransactionCreate, TransactionUpdate, TransactionResponse,
     TransactionSplitChild, BulkCategoriseRequest, TransactionListResponse,
+    BulkFlagsRequest, ExcludeMatchingRequest,
 )
+from ..recurring import normalise_payee
+from ..transfers import set_excluded, set_internal_manual
 from ..auth import get_current_user
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
@@ -31,6 +34,11 @@ def _tx_to_response(tx: Transaction, db: Session) -> TransactionResponse:
         category_id=tx.category_id,
         category_name=tx.category.name if tx.category else "",
         item=tx.item, is_split=tx.is_split, rule_id=tx.rule_id,
+        excluded_from_reports=bool(tx.excluded_from_reports),
+        internal_transfer=bool(tx.internal_transfer),
+        transfer_counterpart_id=tx.transfer_counterpart_id,
+        transfer_source=tx.transfer_source,
+        transfer_override=tx.transfer_override,
         children=children, created_at=tx.created_at, updated_at=tx.updated_at,
     )
 
@@ -48,6 +56,9 @@ def list_transactions(
     date_to: Optional[date] = None,
     search: Optional[str] = None,
     uncategorised_only: bool = False,
+    # all | reportable | excluded | internal
+    report_status: Optional[str] = Query(
+        None, regex="^(all|reportable|excluded|internal)$"),
     sort_by: Optional[str] = Query(None, regex="^(date|description|amount|tier|category_name)$"),
     sort_dir: Optional[str] = Query("desc", regex="^(asc|desc)$"),
     db: Session = Depends(get_db),
@@ -95,6 +106,15 @@ def list_transactions(
         ))
     if uncategorised_only:
         q = q.filter(Transaction.category_id.is_(None))
+    if report_status == "excluded":
+        q = q.filter(Transaction.excluded_from_reports == True)
+    elif report_status == "internal":
+        q = q.filter(Transaction.internal_transfer == True)
+    elif report_status == "reportable":
+        q = q.filter(
+            Transaction.excluded_from_reports == False,
+            Transaction.internal_transfer == False,
+        )
 
     total = q.count()
 
@@ -121,6 +141,48 @@ def list_transactions(
     )
 
 
+
+@router.post("/bulk-flags")
+def bulk_flags(req: BulkFlagsRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Bulk exclude/include and/or mark/unmark internal transfers.
+
+    Internal-transfer changes are Nick's manual decision: persisted in
+    transfer_override so auto-detection never overrides them.
+    """
+    updated = 0
+    for tx_id in req.transaction_ids:
+        tx = db.get(Transaction, tx_id)
+        if tx is None:
+            continue
+        if req.excluded_from_reports is not None:
+            set_excluded(db, tx, req.excluded_from_reports)
+        if req.internal_transfer is not None:
+            set_internal_manual(db, tx, req.internal_transfer)
+        updated += 1
+    db.commit()
+    return {"updated": updated}
+
+
+@router.post("/exclude-matching")
+def exclude_matching(req: ExcludeMatchingRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Exclude/include every transaction from the same payee as one given
+    (normalised-payee match, so description variants count too)."""
+    anchor = db.get(Transaction, req.transaction_id)
+    if anchor is None:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    payee_key = normalise_payee(anchor.description)
+    q = db.query(Transaction).filter(Transaction.parent_id.is_(None))
+    if req.same_account_only:
+        q = q.filter(Transaction.account_id == anchor.account_id)
+    updated = 0
+    for tx in q.all():
+        if normalise_payee(tx.description) == payee_key:
+            set_excluded(db, tx, req.excluded)
+            updated += 1
+    db.commit()
+    return {"updated": updated, "payee": payee_key}
+
+
 @router.get("/{tx_id}", response_model=TransactionResponse)
 def get_transaction(tx_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     tx = db.query(Transaction).get(tx_id)
@@ -134,8 +196,15 @@ def update_transaction(tx_id: int, req: TransactionUpdate, db: Session = Depends
     tx = db.query(Transaction).get(tx_id)
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
-    for field, value in req.model_dump(exclude_unset=True).items():
+    data = req.model_dump(exclude_unset=True)
+    excluded = data.pop("excluded_from_reports", None)
+    internal = data.pop("internal_transfer", None)
+    for field, value in data.items():
         setattr(tx, field, value)
+    if excluded is not None:
+        set_excluded(db, tx, excluded)
+    if internal is not None:
+        set_internal_manual(db, tx, internal)
     db.commit()
     db.refresh(tx)
     return _tx_to_response(tx, db)
@@ -204,6 +273,8 @@ def split_transaction(tx_id: int, body: dict, db: Session = Depends(get_db), use
             tier=child_data.get("tier"),
             category_id=child_data.get("category_id"),
             item=child_data.get("item"),
+            excluded_from_reports=bool(tx.excluded_from_reports),
+            internal_transfer=bool(tx.internal_transfer),
             source_file_id=tx.source_file_id,
         )
         db.add(child)

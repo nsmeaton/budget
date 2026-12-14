@@ -111,6 +111,23 @@ class Transaction(Base):
     item = Column(Text, nullable=True)
     is_split = Column(Boolean, default=False)
     rule_id = Column(Integer, ForeignKey("rules.id", ondelete="SET NULL"), nullable=True)
+    recurring_payment_id = Column(
+        Integer, ForeignKey("recurring_payments.id", ondelete="SET NULL"), nullable=True
+    )
+    # Excluded from all reports/totals (stays in DB, visible in Transactions).
+    # For rare very large purchases that would skew monthly results.
+    excluded_from_reports = Column(Boolean, nullable=False, default=False)
+    # Money moved between Nick's own accounts — counts as null everywhere.
+    internal_transfer = Column(Boolean, nullable=False, default=False)
+    # The other leg of a matched internal-transfer pair, when known.
+    transfer_counterpart_id = Column(
+        Integer, ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
+    )
+    # auto_pair | auto_one_sided | manual | None — how internal_transfer was set
+    transfer_source = Column(String(20), nullable=True)
+    # Nick's persisted decision: 'internal' | 'not_internal' | None.
+    # Always wins over auto-detection (feedback learning, as with recurring).
+    transfer_override = Column(String(20), nullable=True)
     source_file_id = Column(Integer, ForeignKey("uploaded_files.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -118,8 +135,76 @@ class Transaction(Base):
     account = relationship("Account", back_populates="transactions")
     category = relationship("Category", back_populates="transactions")
     rule = relationship("Rule")
+    recurring_payment = relationship("RecurringPayment", back_populates="transactions")
     source_file = relationship("UploadedFile", back_populates="transactions")
-    parent = relationship("Transaction", remote_side=[id], backref="children")
+    parent = relationship(
+        "Transaction", remote_side=[id], backref="children",
+        foreign_keys=[parent_id],
+    )
+    transfer_counterpart = relationship(
+        "Transaction", remote_side=[id], foreign_keys=[transfer_counterpart_id]
+    )
+
+
+class RecurringPayment(Base):
+    """A detected recurring payment (direct debit, subscription, standing order...).
+
+    Detection only ever creates rows with status="suggested"; Nick confirms or
+    dismisses each one. Re-running detection updates the stats in place and
+    never resets a status/name/category Nick has set.
+    """
+
+    __tablename__ = "recurring_payments"
+    __table_args__ = (
+        Index("idx_recurring_key", "payee_key", "account_id", "direction", unique=True),
+        Index("idx_recurring_status", "status"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    payee_key = Column(String(255), nullable=False)  # normalised payee
+    display_name = Column(String(255), nullable=False)
+    account_id = Column(Integer, ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False)
+    direction = Column(String(5), nullable=False, default="out")  # 'in' or 'out'
+    # weekly | fortnightly | four_weekly | monthly | quarterly | annual
+    cadence = Column(String(20), nullable=False)
+    # direct_debit | standing_order | card | other (from description markers)
+    payment_type = Column(String(20), nullable=False, default="other")
+    # fixed | near_fixed | variable
+    amount_behaviour = Column(String(20), nullable=False, default="fixed")
+    typical_day = Column(Integer, nullable=True)  # nominal day of month (monthly+)
+    typical_weekday = Column(Integer, nullable=True)  # 0=Mon (weekly/fortnightly/4-weekly)
+    occurrence_count = Column(Integer, nullable=False, default=0)
+    amount_median = Column(Float, nullable=False, default=0.0)  # absolute value
+    amount_min = Column(Float, nullable=False, default=0.0)
+    amount_max = Column(Float, nullable=False, default=0.0)
+    amount_latest = Column(Float, nullable=False, default=0.0)
+    annualised_cost = Column(Float, nullable=False, default=0.0)
+    confidence = Column(Float, nullable=False, default=0.0)  # 0..1
+    provisional = Column(Boolean, default=False)  # only 2 occurrences seen
+    price_rise = Column(Boolean, default=False)  # latest stepped up vs earlier median
+    first_seen = Column(Date, nullable=True)
+    last_seen = Column(Date, nullable=True)
+    next_expected = Column(Date, nullable=True)
+    category_id = Column(Integer, ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
+    tier = Column(String(20), nullable=True)
+    # suggested | confirmed | dismissed | ended
+    status = Column(String(20), nullable=False, default="suggested")
+    # True once Nick edits name/category, so detection stops overwriting them
+    user_edited = Column(Boolean, default=False)
+    # Learned mappings (feedback learning): JSON list of variant payee keys
+    # seen for this payment, so a dismissed/confirmed payee reappearing
+    # under a variant description matches this row instead of resurfacing
+    # as a fresh suggestion.
+    aliases = Column(Text, nullable=False, default="[]")
+    # Merchant knowledge-base classification, when recognised
+    merchant_name = Column(String(255), nullable=True)
+    suggested_category = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    account = relationship("Account")
+    category = relationship("Category")
+    transactions = relationship("Transaction", back_populates="recurring_payment")
 
 
 class UploadedFile(Base):

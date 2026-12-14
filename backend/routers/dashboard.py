@@ -19,6 +19,7 @@ router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 def get_dashboard(
     date_from: Optional[date] = Query(None),
     date_to: Optional[date] = Query(None),
+    account_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -30,22 +31,36 @@ def get_dashboard(
         date_to = date(datetime.now().year, 12, 31)
 
     # Get all visible transactions in range
-    txs = db.query(Transaction).filter(
+    txs_q = db.query(Transaction).filter(
         Transaction.date >= date_from,
         Transaction.date <= date_to,
         Transaction.is_split == False,
         # Include split children
-    ).all()
+    )
+    if account_id:
+        txs_q = txs_q.filter(Transaction.account_id == account_id)
+    txs = txs_q.all()
 
     # Also get split children
-    split_children = db.query(Transaction).filter(
+    split_q = db.query(Transaction).filter(
         Transaction.date >= date_from,
         Transaction.date <= date_to,
         Transaction.parent_id.isnot(None),
-    ).all()
+    )
+    if account_id:
+        split_q = split_q.filter(Transaction.account_id == account_id)
+    split_children = split_q.all()
 
     # Combine: non-split normal txs + split children
-    all_txs = [t for t in txs if t.parent_id is None] + split_children
+    visible_txs = [t for t in txs if t.parent_id is None] + split_children
+    # Internal transfers count as null; excluded transactions are left
+    # out of every total. Count both so the UI can say what's missing.
+    excluded_count = sum(1 for t in visible_txs if t.excluded_from_reports)
+    internal_transfer_count = sum(
+        1 for t in visible_txs
+        if t.internal_transfer and not t.excluded_from_reports)
+    all_txs = [t for t in visible_txs
+               if not t.excluded_from_reports and not t.internal_transfer]
 
     # Build monthly breakdown
     months: dict[str, MonthlyBreakdown] = {}
@@ -125,4 +140,6 @@ def get_dashboard(
         monthly_breakdown=sorted_months,
         date_from=date_from,
         date_to=date_to,
+        excluded_count=excluded_count,
+        internal_transfer_count=internal_transfer_count,
     )

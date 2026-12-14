@@ -15,6 +15,7 @@ from ..schemas import (
     ImportConfirmRequest, DuplicateCandidate,
 )
 from ..auth import get_current_user
+from ..transfers import apply_transfer_detection
 from .rules import apply_rules
 
 router = APIRouter(prefix="/api/import", tags=["import"])
@@ -298,6 +299,11 @@ async def process_import(
         imported += 1
 
     uploaded_file.transaction_count = imported
+    db.flush()
+    # New legs may complete internal-transfer pairs (or be one-sided
+    # transfers themselves) — mark them null straight away. Manual
+    # overrides from earlier reviews are preserved.
+    transfer_result = apply_transfer_detection(db)
     db.commit()
 
     return ImportResult(
@@ -308,6 +314,7 @@ async def process_import(
         duplicates_flagged=len(duplicates),
         duplicate_candidates=duplicates,
         uncategorised_ids=uncategorised_ids,
+        internal_transfers_detected=transfer_result["marked"],
     )
 
 

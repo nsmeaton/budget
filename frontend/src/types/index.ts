@@ -73,6 +73,12 @@ export interface Transaction {
   item: string | null
   is_split: boolean
   rule_id: number | null
+  excluded_from_reports: boolean
+  internal_transfer: boolean
+  transfer_counterpart_id: number | null
+  transfer_source: string | null
+  transfer_override: string | null
+  recurring_payment_id?: number | null
   children: Transaction[]
   created_at: string
   updated_at: string
@@ -116,11 +122,40 @@ export interface DashboardResponse {
   monthly_breakdown: MonthlyBreakdown[]
   date_from: string
   date_to: string
+  excluded_count: number
+  internal_transfer_count: number
+}
+
+export interface CategoryTrendPoint {
+  month: string
+  amount: number
+  rolling_3: number | null
+  rolling_12: number | null
+  recurring: number
+  one_off: number
 }
 
 export interface CategoryTrend {
   category_name: string
-  data: { month: string; amount: number }[]
+  category_id: number | null
+  group_name: string
+  total: number
+  avg_monthly: number
+  mom_change: number | null
+  mom_change_pct: number | null
+  yoy_change: number | null
+  yoy_change_pct: number | null
+  recurring_total: number
+  one_off_total: number
+  data: CategoryTrendPoint[]
+}
+
+export interface CategoryMover {
+  category_name: string
+  change: number
+  change_pct: number | null
+  latest_month_amount: number
+  previous_amount: number
 }
 
 export interface TierTrend {
@@ -139,6 +174,120 @@ export interface TrendsResponse {
   tier_trends: TierTrend[]
   income_vs_spending: { month: string; income: number; spending: number; savings: number }[]
   top_categories: TopCategory[]
+  months: string[]
+  mom_movers: CategoryMover[]
+  yoy_movers: CategoryMover[]
+  account_id: number | null
+  excluded_count: number
+  internal_transfer_count: number
+}
+
+// ── Recurring payments ──
+export type RecurringStatus = 'suggested' | 'confirmed' | 'dismissed' | 'ended'
+export type RecurringCadence =
+  | 'weekly' | 'fortnightly' | 'four_weekly' | 'monthly' | 'quarterly' | 'annual'
+
+export interface RecurringOccurrence {
+  transaction_id: number
+  date: string
+  description: string
+  amount: number
+  excluded_from_reports: boolean
+  internal_transfer: boolean
+}
+
+// ── Internal transfers ──
+export interface TransferLeg {
+  transaction_id: number
+  date: string
+  description: string
+  amount: number
+  account_id: number
+  account_name: string
+  bank_name: string
+}
+
+export interface TransferReviewItem {
+  id: number
+  amount: number
+  source: string | null
+  out_transaction: TransferLeg | null
+  in_transaction: TransferLeg | null
+}
+
+export interface TransferListResponse {
+  items: TransferReviewItem[]
+  summary: {
+    pair_count: number
+    one_sided_count: number
+    manual_count: number
+    total_marked: number
+  }
+}
+
+export interface TransferDetectResponse extends TransferListResponse {
+  pairs_detected: number
+  one_sided_detected: number
+  window_days: number
+}
+
+export interface RecurringPayment {
+  id: number
+  payee_key: string
+  display_name: string
+  account_id: number
+  account_name: string
+  bank_name: string
+  direction: string
+  cadence: RecurringCadence
+  payment_type: string
+  amount_behaviour: string
+  typical_day: number | null
+  typical_weekday: number | null
+  occurrence_count: number
+  amount_median: number
+  amount_min: number
+  amount_max: number
+  amount_latest: number
+  annualised_cost: number
+  monthly_equivalent: number
+  confidence: number
+  provisional: boolean
+  price_rise: boolean
+  missed: boolean
+  first_seen: string | null
+  last_seen: string | null
+  next_expected: string | null
+  category_id: number | null
+  category_name: string
+  tier: string | null
+  status: RecurringStatus
+  aliases: string[]
+  merchant_name: string | null
+  suggested_category: string | null
+  user_edited: boolean
+  occurrences: RecurringOccurrence[]
+}
+
+export interface RecurringSummary {
+  confirmed_monthly_total: number
+  confirmed_annualised_total: number
+  suggested_count: number
+  confirmed_count: number
+  dismissed_count: number
+  data_from: string | null
+  data_to: string | null
+  months_of_data: number
+}
+
+export interface RecurringListResponse {
+  items: RecurringPayment[]
+  summary: RecurringSummary
+}
+
+export interface RecurringDetectResponse extends RecurringListResponse {
+  detected: number
+  new_suggestions: number
 }
 
 export interface CSVPreviewResponse {

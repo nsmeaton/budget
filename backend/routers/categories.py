@@ -25,12 +25,16 @@ def list_groups(db: Session = Depends(get_db), user: User = Depends(get_current_
         group_spend = 0.0
         for c in g.categories:
             tx_count = db.query(func.count(Transaction.id)).filter(
-                Transaction.category_id == c.id, Transaction.is_split == False
+                Transaction.category_id == c.id, Transaction.is_split == False,
+                Transaction.excluded_from_reports == False,
+                Transaction.internal_transfer == False,
             ).scalar()
             total = db.query(func.coalesce(func.sum(Transaction.amount), 0.0)).filter(
                 Transaction.category_id == c.id, Transaction.is_split == False,
                 Transaction.direction == "out",
                 Transaction.tier.notin_(["Savings", "Transfer"]),
+                Transaction.excluded_from_reports == False,
+                Transaction.internal_transfer == False,
             ).scalar()
             group_tx_count += tx_count
             group_spend += abs(total)
@@ -54,11 +58,15 @@ def list_categories(db: Session = Depends(get_db), user: User = Depends(get_curr
     result = []
     for c in cats:
         tx_count = db.query(func.count(Transaction.id)).filter(
-            Transaction.category_id == c.id, Transaction.is_split == False
+            Transaction.category_id == c.id, Transaction.is_split == False,
+            Transaction.excluded_from_reports == False,
+            Transaction.internal_transfer == False,
         ).scalar()
         total = db.query(func.coalesce(func.sum(Transaction.amount), 0.0)).filter(
             Transaction.category_id == c.id, Transaction.is_split == False,
             Transaction.direction == "out",
+            Transaction.excluded_from_reports == False,
+            Transaction.internal_transfer == False,
         ).scalar()
         result.append(CategoryResponse(
             id=c.id, group_id=c.group_id, group_name=c.group.name if c.group else "",

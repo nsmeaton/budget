@@ -1,0 +1,1192 @@
+{
+  "_comment": "UK recurring-payment merchant knowledge base. Patterns are matched against the normalised payee (uppercase, markers/references stripped): a plain pattern matches when all its tokens appear in the payee; a pattern prefixed 're:' is a regex searched in the payee. Longest/most specific pattern wins. category is a suggested category name (resolved to a real category if one exists); cadence/payment_type are expectations only - detected data always wins. Add entries freely; keep patterns distinctive to avoid false positives.",
+  "merchants": [
+    {
+      "cadence": "monthly",
+      "category": "Council Tax",
+      "name": "Council Tax",
+      "patterns": [
+        "COUNCIL TAX",
+        "re:\\bCOUNCIL\\b"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "council_tax",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "TV Licence",
+      "name": "TV Licence",
+      "patterns": [
+        "TV LICENCE",
+        "TV LICENSING"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "tv_licence",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Car Maintenance",
+      "name": "DVLA Vehicle Tax",
+      "patterns": [
+        "DVLA"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "motoring",
+      "tier": "Essential"
+    },
+    {
+      "cadence": null,
+      "category": "General / Uncategorised",
+      "name": "HMRC",
+      "patterns": [
+        "HMRC",
+        "HM REVENUE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "tax",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gas / Electric",
+      "name": "Octopus Energy",
+      "patterns": [
+        "OCTOPUS ENERGY"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "energy",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gas / Electric",
+      "name": "British Gas",
+      "patterns": [
+        "BRITISH GAS"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "energy",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gas / Electric",
+      "name": "EDF Energy",
+      "patterns": [
+        "EDF ENERGY",
+        "EDF"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "energy",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gas / Electric",
+      "name": "E.ON",
+      "patterns": [
+        "E ON",
+        "EON NEXT",
+        "EON"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "energy",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gas / Electric",
+      "name": "OVO Energy",
+      "patterns": [
+        "OVO ENERGY",
+        "OVO"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "energy",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gas / Electric",
+      "name": "Scottish Power",
+      "patterns": [
+        "SCOTTISH POWER"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "energy",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gas / Electric",
+      "name": "Shell Energy",
+      "patterns": [
+        "SHELL ENERGY"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "energy",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gas / Electric",
+      "name": "Utilita",
+      "patterns": [
+        "UTILITA"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "energy",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gas / Electric",
+      "name": "Utility Warehouse",
+      "patterns": [
+        "UTILITY WAREHOUSE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "energy",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gas / Electric",
+      "name": "Good Energy",
+      "patterns": [
+        "GOOD ENERGY"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "energy",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gas / Electric",
+      "name": "So Energy",
+      "patterns": [
+        "SO ENERGY"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "energy",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "Thames Water",
+      "patterns": [
+        "THAMES WATER"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "Anglian Water",
+      "patterns": [
+        "ANGLIAN WATER"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "Severn Trent",
+      "patterns": [
+        "SEVERN TRENT"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "United Utilities",
+      "patterns": [
+        "UNITED UTILITIES"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "Yorkshire Water",
+      "patterns": [
+        "YORKSHIRE WATER"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "Southern Water",
+      "patterns": [
+        "SOUTHERN WATER"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "South East Water",
+      "patterns": [
+        "SOUTH EAST WATER"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "Wessex Water",
+      "patterns": [
+        "WESSEX WATER"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "Northumbrian Water",
+      "patterns": [
+        "NORTHUMBRIAN WATER"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "Welsh Water",
+      "patterns": [
+        "WELSH WATER",
+        "DWR CYMRU"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "Affinity Water",
+      "patterns": [
+        "AFFINITY WATER"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "South West Water",
+      "patterns": [
+        "SOUTH WEST WATER"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "Bristol Water",
+      "patterns": [
+        "BRISTOL WATER"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Water",
+      "name": "Portsmouth Water",
+      "patterns": [
+        "PORTSMOUTH WATER"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "water",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Broadband",
+      "name": "BT",
+      "patterns": [
+        "BT GROUP",
+        "BRITISH TELECOM",
+        "BT"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "broadband",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Broadband",
+      "name": "Virgin Media",
+      "patterns": [
+        "VIRGIN MEDIA"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "broadband",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Broadband",
+      "name": "Sky",
+      "patterns": [
+        "SKY DIGITAL",
+        "SKY UK",
+        "SKY"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "broadband",
+      "tier": "Optional"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Mobile Phone",
+      "name": "Sky Mobile",
+      "patterns": [
+        "SKY MOBILE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "mobile",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Broadband",
+      "name": "TalkTalk",
+      "patterns": [
+        "TALKTALK"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "broadband",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Broadband",
+      "name": "Plusnet",
+      "patterns": [
+        "PLUSNET"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "broadband",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Broadband",
+      "name": "Hyperoptic",
+      "patterns": [
+        "HYPEROPTIC"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "broadband",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Broadband",
+      "name": "Community Fibre",
+      "patterns": [
+        "COMMUNITY FIBRE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "broadband",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Mobile Phone",
+      "name": "EE",
+      "patterns": [
+        "EE LIMITED",
+        "EE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "mobile",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Mobile Phone",
+      "name": "O2",
+      "patterns": [
+        "O2",
+        "TELEFONICA"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "mobile",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Mobile Phone",
+      "name": "Vodafone",
+      "patterns": [
+        "VODAFONE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "mobile",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Mobile Phone",
+      "name": "Three",
+      "patterns": [
+        "HUTCHISON 3G",
+        "THREE MOBILE",
+        "THREE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "mobile",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Mobile Phone",
+      "name": "Virgin Mobile",
+      "patterns": [
+        "VIRGIN MOBILE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "mobile",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Mobile Phone",
+      "name": "giffgaff",
+      "patterns": [
+        "GIFFGAFF"
+      ],
+      "payment_type": "card",
+      "sector": "mobile",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Mobile Phone",
+      "name": "Tesco Mobile",
+      "patterns": [
+        "TESCO MOBILE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "mobile",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Mobile Phone",
+      "name": "iD Mobile",
+      "patterns": [
+        "ID MOBILE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "mobile",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Mobile Phone",
+      "name": "SMARTY",
+      "patterns": [
+        "SMARTY"
+      ],
+      "payment_type": "card",
+      "sector": "mobile",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Mobile Phone",
+      "name": "Lebara",
+      "patterns": [
+        "LEBARA"
+      ],
+      "payment_type": "card",
+      "sector": "mobile",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Netflix",
+      "name": "Netflix",
+      "patterns": [
+        "NETFLIX"
+      ],
+      "payment_type": "card",
+      "sector": "streaming",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Spotify",
+      "name": "Spotify",
+      "patterns": [
+        "SPOTIFY"
+      ],
+      "payment_type": "card",
+      "sector": "streaming",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Amazon Prime",
+      "name": "Amazon Prime",
+      "patterns": [
+        "AMAZON PRIME",
+        "PRIME VIDEO"
+      ],
+      "payment_type": "card",
+      "sector": "streaming",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Streaming",
+      "name": "Amazon Music",
+      "patterns": [
+        "AMAZON MUSIC"
+      ],
+      "payment_type": "card",
+      "sector": "streaming",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Streaming",
+      "name": "Audible",
+      "patterns": [
+        "AUDIBLE"
+      ],
+      "payment_type": "card",
+      "sector": "streaming",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Streaming",
+      "name": "Disney+",
+      "patterns": [
+        "DISNEY PLUS",
+        "DISNEY"
+      ],
+      "payment_type": "card",
+      "sector": "streaming",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Streaming",
+      "name": "Apple Services",
+      "patterns": [
+        "APPLE COM BILL",
+        "APPLE"
+      ],
+      "payment_type": "card",
+      "sector": "streaming",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Streaming",
+      "name": "YouTube Premium",
+      "patterns": [
+        "GOOGLE YOUTUBE",
+        "YOUTUBE"
+      ],
+      "payment_type": "card",
+      "sector": "streaming",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Streaming",
+      "name": "Google One",
+      "patterns": [
+        "GOOGLE ONE",
+        "GOOGLE STORAGE"
+      ],
+      "payment_type": "card",
+      "sector": "subscription",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Streaming",
+      "name": "Paramount+",
+      "patterns": [
+        "PARAMOUNT"
+      ],
+      "payment_type": "card",
+      "sector": "streaming",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Streaming",
+      "name": "NOW TV",
+      "patterns": [
+        "NOW TV"
+      ],
+      "payment_type": "card",
+      "sector": "streaming",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Games",
+      "name": "Xbox",
+      "patterns": [
+        "MICROSOFT XBOX",
+        "XBOX"
+      ],
+      "payment_type": "card",
+      "sector": "gaming",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Games",
+      "name": "PlayStation",
+      "patterns": [
+        "PLAYSTATION",
+        "SONY INTERACTIVE"
+      ],
+      "payment_type": "card",
+      "sector": "gaming",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "annual",
+      "category": "Games",
+      "name": "Nintendo",
+      "patterns": [
+        "NINTENDO"
+      ],
+      "payment_type": "card",
+      "sector": "gaming",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Streaming",
+      "name": "Microsoft 365",
+      "patterns": [
+        "MICROSOFT"
+      ],
+      "payment_type": "card",
+      "sector": "subscription",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Streaming",
+      "name": "Adobe",
+      "patterns": [
+        "ADOBE"
+      ],
+      "payment_type": "card",
+      "sector": "subscription",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Streaming",
+      "name": "Dropbox",
+      "patterns": [
+        "DROPBOX"
+      ],
+      "payment_type": "card",
+      "sector": "subscription",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Insurance",
+      "name": "Aviva",
+      "patterns": [
+        "AVIVA"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Insurance",
+      "name": "Direct Line",
+      "patterns": [
+        "DIRECT LINE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Car Insurance",
+      "name": "Admiral",
+      "patterns": [
+        "ADMIRAL"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Insurance",
+      "name": "LV=",
+      "patterns": [
+        "LIVERPOOL VICTORIA",
+        "LV"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Insurance",
+      "name": "Churchill",
+      "patterns": [
+        "CHURCHILL"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Car Insurance",
+      "name": "Hastings Direct",
+      "patterns": [
+        "HASTINGS DIRECT",
+        "HASTINGS"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Insurance",
+      "name": "AXA",
+      "patterns": [
+        "AXA"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Insurance",
+      "name": "Allianz",
+      "patterns": [
+        "ALLIANZ"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Insurance",
+      "name": "Legal & General",
+      "patterns": [
+        "LEGAL GENERAL",
+        "LEGAL & GENERAL"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Insurance",
+      "name": "Vitality",
+      "patterns": [
+        "VITALITY"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Optional"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Medical / Dental",
+      "name": "Bupa",
+      "patterns": [
+        "BUPA"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Optional"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Pet Costs",
+      "name": "Petplan",
+      "patterns": [
+        "PETPLAN"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Optional"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Insurance",
+      "name": "More Than",
+      "patterns": [
+        "MORE THAN",
+        "MORETHAN"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Car Insurance",
+      "name": "esure",
+      "patterns": [
+        "ESURE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Car Insurance",
+      "name": "Sheila's Wheels",
+      "patterns": [
+        "SHEILAS WHEELS",
+        "SHEILA"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "insurance",
+      "tier": "Essential"
+    },
+    {
+      "cadence": "annual",
+      "category": "Car Maintenance",
+      "name": "AA",
+      "patterns": [
+        "AA MEMBERSHIP",
+        "AA"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "motoring",
+      "tier": "Optional"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Car Maintenance",
+      "name": "RAC",
+      "patterns": [
+        "RAC"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "motoring",
+      "tier": "Optional"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gym",
+      "name": "PureGym",
+      "patterns": [
+        "PUREGYM",
+        "PURE GYM"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "gym",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gym",
+      "name": "The Gym Group",
+      "patterns": [
+        "GYM GROUP",
+        "THE GYM"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "gym",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gym",
+      "name": "David Lloyd",
+      "patterns": [
+        "DAVID LLOYD"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "gym",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gym",
+      "name": "Virgin Active",
+      "patterns": [
+        "VIRGIN ACTIVE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "gym",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gym",
+      "name": "Nuffield Health",
+      "patterns": [
+        "NUFFIELD"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "gym",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gym",
+      "name": "Anytime Fitness",
+      "patterns": [
+        "ANYTIME FITNESS"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "gym",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gym",
+      "name": "Everyone Active",
+      "patterns": [
+        "EVERYONE ACTIVE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "gym",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Gym",
+      "name": "Better (GLL)",
+      "patterns": [
+        "GLL",
+        "BETTER LEISURE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "gym",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Charity",
+      "name": "National Trust",
+      "patterns": [
+        "NATIONAL TRUST"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "charity",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "annual",
+      "category": "Charity",
+      "name": "English Heritage",
+      "patterns": [
+        "ENGLISH HERITAGE"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "charity",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Charity",
+      "name": "Oxfam",
+      "patterns": [
+        "OXFAM"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "charity",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Charity",
+      "name": "British Red Cross",
+      "patterns": [
+        "RED CROSS"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "charity",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Charity",
+      "name": "Cancer Research UK",
+      "patterns": [
+        "CANCER RESEARCH"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "charity",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Charity",
+      "name": "Macmillan",
+      "patterns": [
+        "MACMILLAN"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "charity",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Charity",
+      "name": "RNLI",
+      "patterns": [
+        "RNLI"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "charity",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Charity",
+      "name": "RSPCA",
+      "patterns": [
+        "RSPCA"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "charity",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Charity",
+      "name": "Dogs Trust",
+      "patterns": [
+        "DOGS TRUST"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "charity",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Charity",
+      "name": "NSPCC",
+      "patterns": [
+        "NSPCC"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "charity",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Charity",
+      "name": "Save the Children",
+      "patterns": [
+        "SAVE THE CHILDREN"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "charity",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Charity",
+      "name": "Shelter",
+      "patterns": [
+        "SHELTER"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "charity",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Charity",
+      "name": "Mind",
+      "patterns": [
+        "MIND"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "charity",
+      "tier": "Discretionary"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Loan Repayment",
+      "name": "Klarna",
+      "patterns": [
+        "KLARNA"
+      ],
+      "payment_type": "card",
+      "sector": "finance",
+      "tier": "Essential"
+    },
+    {
+      "cadence": null,
+      "category": "General / Uncategorised",
+      "name": "PayPal",
+      "patterns": [
+        "PAYPAL"
+      ],
+      "payment_type": "card",
+      "sector": "finance",
+      "tier": "Optional"
+    },
+    {
+      "cadence": "monthly",
+      "category": "Loan Repayment",
+      "name": "Student Loans Company",
+      "patterns": [
+        "STUDENT LOANS"
+      ],
+      "payment_type": "direct_debit",
+      "sector": "finance",
+      "tier": "Essential"
+    }
+  ]
+}

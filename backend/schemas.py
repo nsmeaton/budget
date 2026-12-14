@@ -157,6 +157,8 @@ class TransactionCreate(BaseModel):
     item: Optional[str] = None
 
 class TransactionUpdate(BaseModel):
+    excluded_from_reports: Optional[bool] = None
+    internal_transfer: Optional[bool] = None
     date: Optional[date] = None
     description: Optional[str] = None
     amount: Optional[float] = None
@@ -186,6 +188,11 @@ class TransactionResponse(BaseModel):
     item: Optional[str] = None
     is_split: bool = False
     rule_id: Optional[int] = None
+    excluded_from_reports: bool = False
+    internal_transfer: bool = False
+    transfer_counterpart_id: Optional[int] = None
+    transfer_source: Optional[str] = None
+    transfer_override: Optional[str] = None
     children: List[TransactionResponse] = []
     created_at: datetime
     updated_at: datetime
@@ -209,6 +216,20 @@ class BulkCategoriseRequest(BaseModel):
     transaction_ids: List[int]
     category_id: int
     tier: Optional[str] = None
+
+class BulkFlagsRequest(BaseModel):
+    transaction_ids: List[int]
+    excluded_from_reports: Optional[bool] = None
+    internal_transfer: Optional[bool] = None
+
+
+class ExcludeMatchingRequest(BaseModel):
+    # Exclude (or re-include) every transaction from the same payee as
+    # this one (normalised-payee match), optionally within one account.
+    transaction_id: int
+    excluded: bool = True
+    same_account_only: bool = False
+
 
 class TransactionListResponse(BaseModel):
     items: List[TransactionResponse]
@@ -253,6 +274,7 @@ class ImportResult(BaseModel):
     duplicates_flagged: int
     duplicate_candidates: List[DuplicateCandidate] = []
     uncategorised_ids: List[int] = []
+    internal_transfers_detected: int = 0
 
 class ImportConfirmRequest(BaseModel):
     """Confirm which duplicates to skip."""
@@ -289,12 +311,35 @@ class DashboardResponse(BaseModel):
     monthly_breakdown: List[MonthlyBreakdown]
     date_from: date
     date_to: date
+    # So numbers never silently lie: what's been left out of this view
+    excluded_count: int = 0
+    internal_transfer_count: int = 0
 
 
 # ── Trends ────────────────────────────────────────────
 class CategoryTrend(BaseModel):
     category_name: str
-    data: List[dict]  # [{month: "2025-01", amount: 123.45}, ...]
+    category_id: Optional[int] = None
+    group_name: str = ""
+    total: float = 0.0
+    avg_monthly: float = 0.0
+    # Latest month vs previous month / same month last year (None if no base)
+    mom_change: Optional[float] = None
+    mom_change_pct: Optional[float] = None
+    yoy_change: Optional[float] = None
+    yoy_change_pct: Optional[float] = None
+    recurring_total: float = 0.0
+    one_off_total: float = 0.0
+    # [{month, amount, rolling_3, rolling_12, recurring, one_off}, ...]
+    data: List[dict]
+
+
+class CategoryMover(BaseModel):
+    category_name: str
+    change: float
+    change_pct: Optional[float] = None
+    latest_month_amount: float
+    previous_amount: float
 
 class TierTrend(BaseModel):
     tier: str
@@ -310,6 +355,147 @@ class TrendsResponse(BaseModel):
     tier_trends: List[TierTrend]
     income_vs_spending: List[dict]
     top_categories: List[TopCategory]
+    months: List[str] = []
+    mom_movers: List[CategoryMover] = []
+    yoy_movers: List[CategoryMover] = []
+    account_id: Optional[int] = None
+    excluded_count: int = 0
+    internal_transfer_count: int = 0
+
+
+# ── Recurring payments ────────────────────────────────
+class RecurringOccurrence(BaseModel):
+    transaction_id: int
+    date: date
+    description: str
+    amount: float
+    excluded_from_reports: bool = False
+    internal_transfer: bool = False
+
+
+class RecurringPaymentResponse(BaseModel):
+    id: int
+    payee_key: str
+    display_name: str
+    account_id: int
+    account_name: str = ""
+    bank_name: str = ""
+    direction: str
+    cadence: str
+    payment_type: str
+    amount_behaviour: str
+    typical_day: Optional[int] = None
+    typical_weekday: Optional[int] = None
+    occurrence_count: int
+    amount_median: float
+    amount_min: float
+    amount_max: float
+    amount_latest: float
+    annualised_cost: float
+    monthly_equivalent: float
+    confidence: float
+    provisional: bool
+    price_rise: bool
+    missed: bool = False
+    first_seen: Optional[date] = None
+    last_seen: Optional[date] = None
+    next_expected: Optional[date] = None
+    category_id: Optional[int] = None
+    category_name: str = ""
+    tier: Optional[str] = None
+    status: str
+    # Learned variant payee keys + merchant knowledge-base classification
+    aliases: List[str] = []
+    merchant_name: Optional[str] = None
+    suggested_category: Optional[str] = None
+    user_edited: bool = False
+    occurrences: List[RecurringOccurrence] = []
+
+
+class RecurringSummary(BaseModel):
+    confirmed_monthly_total: float
+    confirmed_annualised_total: float
+    suggested_count: int
+    confirmed_count: int
+    dismissed_count: int
+    # Coverage honesty: how much history detection had to work with
+    data_from: Optional[date] = None
+    data_to: Optional[date] = None
+    months_of_data: float = 0.0
+
+
+class RecurringListResponse(BaseModel):
+    items: List[RecurringPaymentResponse]
+    summary: RecurringSummary
+
+
+class RecurringDetectRequest(BaseModel):
+    account_id: Optional[int] = None
+    include_transfers: bool = False
+    include_income: bool = False
+
+
+class RecurringDetectResponse(BaseModel):
+    detected: int
+    new_suggestions: int
+    items: List[RecurringPaymentResponse]
+    summary: RecurringSummary
+
+
+class RecurringUpdate(BaseModel):
+    status: Optional[str] = None  # suggested | confirmed | dismissed | ended
+    display_name: Optional[str] = None
+    category_id: Optional[int] = None
+    tier: Optional[str] = None
+    create_rule: bool = False  # on confirm: auto-categorise future imports
+    # Forget the learned decision: back to suggested, aliases cleared,
+    # name/category editable by detection again.
+    reset_learned: bool = False
+
+
+# ── Internal transfers ────────────────────────────────
+class TransferLeg(BaseModel):
+    transaction_id: int
+    date: date
+    description: str
+    amount: float
+    account_id: int
+    account_name: str = ""
+    bank_name: str = ""
+
+
+class TransferReviewItem(BaseModel):
+    id: int  # a transaction id in the pair (unmark/mark acts on the pair)
+    amount: float
+    source: Optional[str] = None  # auto_pair | auto_one_sided | manual
+    out_transaction: Optional[TransferLeg] = None
+    in_transaction: Optional[TransferLeg] = None
+
+
+class TransferSummary(BaseModel):
+    pair_count: int = 0
+    one_sided_count: int = 0
+    manual_count: int = 0
+    total_marked: int = 0
+
+
+class TransferListResponse(BaseModel):
+    items: List[TransferReviewItem]
+    summary: TransferSummary
+
+
+class TransferDetectRequest(BaseModel):
+    window_days: int = Field(default=3, ge=0, le=14)
+
+
+class TransferDetectResponse(TransferListResponse):
+    pairs_detected: int = 0
+    one_sided_detected: int = 0
+    window_days: int = 3
+
+
+class TransferMarkRequest(BaseModel):
+    counterpart_id: Optional[int] = None
 
 
 # ── Export ────────────────────────────────────────────

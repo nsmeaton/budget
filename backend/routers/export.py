@@ -71,6 +71,11 @@ def export_full(db: Session = Depends(get_db), user: User = Depends(get_current_
             "flow_type": t.flow_type, "income_type": t.income_type,
             "tier": t.tier, "category_id": t.category_id,
             "item": t.item, "is_split": t.is_split,
+            "excluded_from_reports": bool(t.excluded_from_reports),
+            "internal_transfer": bool(t.internal_transfer),
+            "transfer_counterpart_id": t.transfer_counterpart_id,
+            "transfer_source": t.transfer_source,
+            "transfer_override": t.transfer_override,
         })
 
     content = json.dumps(data, indent=2)

@@ -11,9 +11,12 @@ import { AmountDisplay } from '@/components/shared/AmountDisplay'
 import { EditTransactionModal } from '@/components/shared/EditTransactionModal'
 import { SplitTransactionModal } from '@/components/shared/SplitTransactionModal'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
-import { Search, Pencil, Trash2, Copy, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
+import { Search, Pencil, Trash2, Copy, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowUp, ArrowDown, ArrowUpDown, Eye, EyeOff, ArrowLeftRight } from 'lucide-react'
 import api from '@/api/client'
-import type { Transaction, TransactionListResponse, Account, Category } from '@/types'
+import { ReportFlagBadges } from '@/components/shared/ReportFlags'
+import { usePrivacy } from '@/contexts/PrivacyContext'
+import { maskedCurrency } from '@/lib/utils'
+import type { Transaction, TransactionListResponse, Account, Category, TransferListResponse } from '@/types'
 
 type SortField = 'date' | 'description' | 'amount' | 'tier' | null
 type SortDir = 'asc' | 'desc'
@@ -31,6 +34,11 @@ export default function TransactionsPage() {
   const [tierFilter, setTierFilter] = useState('all')
   const [flowFilter, setFlowFilter] = useState('all')
   const [uncategorisedOnly, setUncategorisedOnly] = useState(false)
+  const [reportStatus, setReportStatus] = useState('all')
+  const [transfersOpen, setTransfersOpen] = useState(false)
+  const [transferData, setTransferData] = useState<TransferListResponse | null>(null)
+  const [detecting, setDetecting] = useState(false)
+  const { hideAmounts } = usePrivacy()
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [sortBy, setSortBy] = useState<SortField>('date')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
@@ -59,6 +67,7 @@ export default function TransactionsPage() {
       if (tierFilter !== 'all') params.tier = tierFilter
       if (flowFilter !== 'all') params.flow_type = flowFilter
       if (uncategorisedOnly) params.uncategorised_only = true
+      if (reportStatus !== 'all') params.report_status = reportStatus
       if (sortBy) params.sort_by = sortBy
       if (sortDir) params.sort_dir = sortDir
 
@@ -69,7 +78,7 @@ export default function TransactionsPage() {
     } finally {
       setLoading(false)
     }
-  }, [page, search, accountFilter, categoryFilter, tierFilter, flowFilter, uncategorisedOnly, sortBy, sortDir, dateParams])
+  }, [page, search, accountFilter, categoryFilter, tierFilter, flowFilter, uncategorisedOnly, reportStatus, sortBy, sortDir, dateParams])
 
   useEffect(() => {
     fetchTransactions()
@@ -136,6 +145,67 @@ export default function TransactionsPage() {
     }
   }
 
+  const applyFlags = async (ids: number[], flags: { excluded_from_reports?: boolean; internal_transfer?: boolean }) => {
+    try {
+      await api.post('/transactions/bulk-flags', { transaction_ids: ids, ...flags })
+      fetchTransactions()
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  const handleBulkFlags = async (flags: { excluded_from_reports?: boolean; internal_transfer?: boolean }) => {
+    if (selected.size === 0) return
+    await applyFlags(Array.from(selected), flags)
+    setSelected(new Set())
+  }
+
+  const handleExcludeMatchingPayee = async () => {
+    if (selected.size !== 1) return
+    try {
+      await api.post('/transactions/exclude-matching', {
+        transaction_id: Array.from(selected)[0],
+        excluded: true,
+      })
+      setSelected(new Set())
+      fetchTransactions()
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  const fetchTransfers = useCallback(async () => {
+    try {
+      const r = await api.get('/transfers')
+      setTransferData(r.data)
+    } catch (err) {
+      console.error(err)
+    }
+  }, [])
+
+  const handleDetectTransfers = async () => {
+    setDetecting(true)
+    try {
+      const r = await api.post('/transfers/detect', { window_days: 3 })
+      setTransferData(r.data)
+      fetchTransactions()
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setDetecting(false)
+    }
+  }
+
+  const handleTransferAction = async (id: number, action: 'unmark' | 'reset') => {
+    try {
+      const r = await api.post(`/transfers/${id}/${action}`)
+      setTransferData(r.data)
+      fetchTransactions()
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
   const handleSort = (field: SortField) => {
     if (sortBy === field) {
       setSortDir(d => d === 'asc' ? 'desc' : 'asc')
@@ -190,7 +260,12 @@ export default function TransactionsPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Transactions</h1>
-        {data && <span className="text-sm text-muted-foreground">{data.total} transactions</span>}
+        <div className="flex items-center gap-3">
+          <Button variant="outline" size="sm" onClick={() => { setTransfersOpen(true); fetchTransfers() }}>
+            <ArrowLeftRight className="h-3.5 w-3.5 mr-1" /> Internal transfers
+          </Button>
+          {data && <span className="text-sm text-muted-foreground">{data.total} transactions</span>}
+        </div>
       </div>
 
       {/* Filters */}
@@ -260,6 +335,17 @@ export default function TransactionsPage() {
             >
               Uncategorised
             </Button>
+            <Select value={reportStatus} onValueChange={v => { setReportStatus(v); setPage(1) }}>
+              <SelectTrigger className="w-[170px]">
+                <SelectValue placeholder="Report status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All (incl. excluded)</SelectItem>
+                <SelectItem value="reportable">In reports only</SelectItem>
+                <SelectItem value="excluded">Excluded only</SelectItem>
+                <SelectItem value="internal">Internal transfers only</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           {selected.size > 0 && (
@@ -271,6 +357,23 @@ export default function TransactionsPage() {
               <Button size="sm" variant="outline" className="text-red-400 border-red-400/50 hover:bg-red-400/10" onClick={() => setBulkDeleteOpen(true)}>
                 Bulk Delete
               </Button>
+              <Button size="sm" variant="outline" onClick={() => handleBulkFlags({ excluded_from_reports: true })}>
+                Exclude from reports
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => handleBulkFlags({ excluded_from_reports: false })}>
+                Include in reports
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => handleBulkFlags({ internal_transfer: true })}>
+                Mark internal transfer
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => handleBulkFlags({ internal_transfer: false })}>
+                Unmark internal
+              </Button>
+              {selected.size === 1 && (
+                <Button size="sm" variant="outline" onClick={handleExcludeMatchingPayee}>
+                  Exclude all from this payee
+                </Button>
+              )}
               <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
                 Clear
               </Button>
@@ -324,12 +427,12 @@ export default function TransactionsPage() {
                     >
                       <span className="flex items-center justify-end">Amount<SortIcon field="amount" /></span>
                     </TableHead>
-                    <TableHead className="w-24">Actions</TableHead>
+                    <TableHead className="w-36">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {data.items.map(tx => (
-                    <TableRow key={tx.id}>
+                    <TableRow key={tx.id} className={(tx.excluded_from_reports || tx.internal_transfer) ? 'opacity-60' : ''}>
                       <TableCell>
                         <Checkbox
                           checked={selected.has(tx.id)}
@@ -338,7 +441,10 @@ export default function TransactionsPage() {
                       </TableCell>
                       <TableCell className="text-sm whitespace-nowrap">{tx.date}</TableCell>
                       <TableCell className="text-sm text-muted-foreground">{tx.account_name}</TableCell>
-                      <TableCell className="text-sm max-w-[250px] truncate">{tx.description}</TableCell>
+                      <TableCell className="text-sm max-w-[300px] truncate">
+                        {tx.description}
+                        <ReportFlagBadges tx={tx} />
+                      </TableCell>
                       <TableCell className="text-sm text-muted-foreground">{tx.item || '—'}</TableCell>
                       <TableCell className="text-sm">{tx.category_name || <span className="text-muted-foreground">—</span>}</TableCell>
                       <TableCell><TierBadge tier={tx.tier} /></TableCell>
@@ -347,6 +453,20 @@ export default function TransactionsPage() {
                       </TableCell>
                       <TableCell>
                         <div className="flex gap-1">
+                          <button
+                            onClick={() => applyFlags([tx.id], { excluded_from_reports: !tx.excluded_from_reports })}
+                            className="p-1.5 rounded hover:bg-muted/50 text-muted-foreground hover:text-foreground"
+                            title={tx.excluded_from_reports ? 'Include in reports' : 'Exclude from reports'}
+                          >
+                            {tx.excluded_from_reports ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                          </button>
+                          <button
+                            onClick={() => applyFlags([tx.id], { internal_transfer: !tx.internal_transfer })}
+                            className={`p-1.5 rounded hover:bg-muted/50 ${tx.internal_transfer ? 'text-sky-300' : 'text-muted-foreground hover:text-foreground'}`}
+                            title={tx.internal_transfer ? 'Not an internal transfer' : 'Mark as internal transfer (own accounts)'}
+                          >
+                            <ArrowLeftRight className="h-3.5 w-3.5" />
+                          </button>
                           <button
                             onClick={() => setSplitTx(tx)}
                             className="p-1.5 rounded hover:bg-muted/50 text-muted-foreground hover:text-foreground"
@@ -489,6 +609,57 @@ export default function TransactionsPage() {
         confirmLabel="Delete All"
         destructive
       />
+
+
+      {/* Internal transfers review */}
+      {transfersOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
+          <Card className="w-full max-w-2xl max-h-[85vh] overflow-y-auto bg-[#1a1a1a] border-border/50 p-6">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-lg font-semibold">Internal transfers</h3>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={handleDetectTransfers} disabled={detecting}>
+                  {detecting ? 'Detecting…' : 'Re-run detection'}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setTransfersOpen(false)}>Close</Button>
+              </div>
+            </div>
+            <p className="text-sm text-muted-foreground mb-4">
+              Money moved between your own accounts — ignored in every report.
+              {transferData && ` ${transferData.summary.pair_count} matched pair${transferData.summary.pair_count !== 1 ? 's' : ''}, ${transferData.summary.one_sided_count} one-sided, ${transferData.summary.total_marked} transactions marked.`}
+            </p>
+            {!transferData ? (
+              <p className="text-sm text-muted-foreground">Loading…</p>
+            ) : transferData.items.length === 0 ? (
+              <p className="text-sm text-muted-foreground">None marked yet — run detection.</p>
+            ) : (
+              <div className="space-y-2">
+                {transferData.items.map(item => (
+                  <div key={item.id} className="flex items-center justify-between gap-3 p-2 rounded border border-border/50 text-sm">
+                    <div className="min-w-0">
+                      <span className="font-medium">{maskedCurrency(item.amount, hideAmounts)}</span>
+                      <span className="text-muted-foreground">
+                        {' '}{item.out_transaction ? `${item.out_transaction.bank_name} ${item.out_transaction.account_name} · ${item.out_transaction.date} · ${item.out_transaction.description}` : '—'}
+                        {' → '}
+                        {item.in_transaction ? `${item.in_transaction.bank_name} ${item.in_transaction.account_name} · ${item.in_transaction.date} · ${item.in_transaction.description}` : 'counterpart not imported'}
+                      </span>
+                      <span className="ml-2 text-xs text-muted-foreground">({(item.source || '').replace('_', ' ')})</span>
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      <Button size="sm" variant="outline" onClick={() => handleTransferAction(item.id, 'unmark')}>
+                        Not internal
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => handleTransferAction(item.id, 'reset')}>
+                        Reset
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
 
       {/* Bulk Categorise Dialog */}
       {bulkCatOpen && (

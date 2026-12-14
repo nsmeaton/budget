@@ -53,6 +53,10 @@ DEFAULT_CATEGORIES = {
         ("Netflix", "Discretionary"),
         ("Spotify", "Discretionary"),
         ("Amazon Prime", "Discretionary"),
+        ("Streaming", "Discretionary"),
+        ("TV Licence", "Essential"),
+        ("Charity", "Discretionary"),
+        ("Insurance", "Essential"),
     ],
     "Income": [
         ("Salary", None),

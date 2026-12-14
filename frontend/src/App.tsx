@@ -12,6 +12,7 @@ import CategoriesPage from './pages/CategoriesPage'
 import RulesPage from './pages/RulesPage'
 import AccountsPage from './pages/AccountsPage'
 import MonthOverviewPage from './pages/MonthOverviewPage'
+import RecurringPage from './pages/RecurringPage'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { token, loading } = useAuth()
@@ -35,6 +36,7 @@ function AppRoutes() {
                     <Route path="/" element={<DashboardPage />} />
                     <Route path="/month" element={<MonthOverviewPage />} />
                     <Route path="/trends" element={<TrendsPage />} />
+                    <Route path="/recurring" element={<RecurringPage />} />
                     <Route path="/transactions" element={<TransactionsPage />} />
                     <Route path="/import" element={<ImportPage />} />
                     <Route path="/categories" element={<CategoriesPage />} />

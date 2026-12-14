@@ -7,8 +7,10 @@ import { TierBadge, TIER_CHART_COLORS } from '@/components/shared/TierBadge'
 import { AmountDisplay } from '@/components/shared/AmountDisplay'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { formatCurrency, maskedCurrency, MASKED_AMOUNT } from '@/lib/utils'
-import { ChevronLeft, ChevronRight, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ArrowUpDown, ArrowUp, ArrowDown, Eye, EyeOff } from 'lucide-react'
+import { ReportFlagBadges, ReportExclusionsNote } from '@/components/shared/ReportFlags'
 import api from '@/api/client'
+import AccountFilter, { accountParams } from '@/components/shared/AccountFilter'
 import type { Transaction, Category } from '@/types'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -46,6 +48,7 @@ export default function MonthOverviewPage() {
   const [tierFilter, setTierFilter] = useState('all')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [flowFilter, setFlowFilter] = useState('all')
+  const [accountFilter, setAccountFilter] = useState('all')
 
   // Sort
   const [sortBy, setSortBy] = useState<SortField>('date')
@@ -63,12 +66,12 @@ export default function MonthOverviewPage() {
   useEffect(() => {
     setLoading(true)
     api.get('/transactions', {
-      params: { date_from: from, date_to: to, page: 1, page_size: 500 },
+      params: { date_from: from, date_to: to, page: 1, page_size: 500, ...accountParams(accountFilter) },
     })
       .then(r => setTransactions(r.data.items))
       .catch(console.error)
       .finally(() => setLoading(false))
-  }, [from, to])
+  }, [from, to, accountFilter])
 
   const prevMonth = () => {
     if (month === 1) { setMonth(12); setYear(y => y - 1) }
@@ -107,10 +110,32 @@ export default function MonthOverviewPage() {
     return items
   }, [filtered, sortBy, sortDir])
 
+  // Internal transfers count as null; excluded transactions leave every
+  // total/chart on this page (they stay visible in the table, badged).
+  const reportable = useMemo(
+    () => transactions.filter(tx => !tx.excluded_from_reports && !tx.internal_transfer),
+    [transactions],
+  )
+  const excludedCount = transactions.filter(tx => tx.excluded_from_reports).length
+  const internalCount = transactions.filter(tx => tx.internal_transfer && !tx.excluded_from_reports).length
+
+  const toggleExcluded = async (tx: Transaction) => {
+    try {
+      await api.post('/transactions/bulk-flags', {
+        transaction_ids: [tx.id],
+        excluded_from_reports: !tx.excluded_from_reports,
+      })
+      setTransactions(prev => prev.map(t =>
+        t.id === tx.id ? { ...t, excluded_from_reports: !t.excluded_from_reports } : t))
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
   // Aggregations for charts (from unfiltered month data)
   const tierData = useMemo(() => {
     const map: Record<string, number> = {}
-    transactions.forEach(tx => {
+    reportable.forEach(tx => {
       if (tx.direction === 'out' || tx.flow_type === 'spending') {
         const tier = tx.tier || 'Uncategorised'
         if (tier !== 'Savings' && tier !== 'Transfer') {
@@ -120,11 +145,11 @@ export default function MonthOverviewPage() {
     })
     return Object.entries(map).map(([name, value]) => ({ name, value: Math.round(value * 100) / 100 }))
       .sort((a, b) => b.value - a.value)
-  }, [transactions])
+  }, [reportable])
 
   const categoryData = useMemo(() => {
     const map: Record<string, number> = {}
-    transactions.forEach(tx => {
+    reportable.forEach(tx => {
       if (tx.direction === 'out' || tx.flow_type === 'spending') {
         const cat = tx.category_name || 'Uncategorised'
         map[cat] = (map[cat] || 0) + Math.abs(tx.amount)
@@ -133,11 +158,11 @@ export default function MonthOverviewPage() {
     return Object.entries(map).map(([name, value]) => ({ name, value: Math.round(value * 100) / 100 }))
       .sort((a, b) => b.value - a.value)
       .slice(0, 15)
-  }, [transactions])
+  }, [reportable])
 
   const incomeVsSpending = useMemo(() => {
     let income = 0, spending = 0, savings = 0, transfers = 0
-    transactions.forEach(tx => {
+    reportable.forEach(tx => {
       const isNeutralTier = tx.tier === 'Savings' || tx.tier === 'Transfer' || tx.flow_type === 'transfer'
       if (tx.tier === 'Savings') {
         savings += Math.abs(tx.amount)
@@ -150,7 +175,7 @@ export default function MonthOverviewPage() {
       }
     })
     return { income, spending, savings, transfers }
-  }, [transactions])
+  }, [reportable])
 
   const summaryChartData = [
     { name: 'Income', value: incomeVsSpending.income, fill: '#4ade80' },
@@ -163,6 +188,7 @@ export default function MonthOverviewPage() {
   const totals = useMemo(() => {
     let income = 0, spending = 0
     filtered.forEach(tx => {
+      if (tx.excluded_from_reports || tx.internal_transfer) return
       if (tx.flow_type === 'income' || (tx.direction === 'in' && tx.flow_type !== 'transfer' && tx.tier !== 'Savings' && tx.tier !== 'Transfer')) {
         income += Math.abs(tx.amount)
       } else if (tx.direction === 'out' || tx.flow_type === 'spending') {
@@ -199,7 +225,10 @@ export default function MonthOverviewPage() {
     <div className="space-y-6">
       {/* Header with month navigation */}
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Month Overview</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold">Month Overview</h1>
+          <AccountFilter value={accountFilter} onChange={setAccountFilter} />
+        </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="icon" onClick={prevMonth}>
             <ChevronLeft className="h-4 w-4" />
@@ -267,6 +296,8 @@ export default function MonthOverviewPage() {
               </CardContent>
             </Card>
           </div>
+
+          <ReportExclusionsNote excludedCount={excludedCount} internalTransferCount={internalCount} />
 
           {/* Charts */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -480,6 +511,7 @@ export default function MonthOverviewPage() {
                     >
                       <span className="flex items-center justify-end">Amount<SortIcon field="amount" /></span>
                     </TableHead>
+                    <TableHead className="w-10" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -491,9 +523,12 @@ export default function MonthOverviewPage() {
                     </TableRow>
                   ) : (
                     sorted.map(tx => (
-                      <TableRow key={tx.id} className="hover:bg-muted/20">
+                      <TableRow key={tx.id} className={`hover:bg-muted/20 ${(tx.excluded_from_reports || tx.internal_transfer) ? 'opacity-60' : ''}`}>
                         <TableCell className="text-sm text-muted-foreground whitespace-nowrap">{tx.date}</TableCell>
-                        <TableCell className="text-sm max-w-[300px] truncate">{tx.description}</TableCell>
+                        <TableCell className="text-sm max-w-[340px] truncate">
+                          {tx.description}
+                          <ReportFlagBadges tx={tx} />
+                        </TableCell>
                         <TableCell className="text-sm text-muted-foreground">{tx.category_name || '—'}</TableCell>
                         <TableCell><TierBadge tier={tx.tier} /></TableCell>
                         <TableCell className="text-right">
@@ -503,6 +538,15 @@ export default function MonthOverviewPage() {
                             tier={tx.tier}
                             flowType={tx.flow_type}
                           />
+                        </TableCell>
+                        <TableCell className="w-10">
+                          <button
+                            onClick={() => toggleExcluded(tx)}
+                            className="p-1.5 rounded hover:bg-muted/50 text-muted-foreground hover:text-foreground"
+                            title={tx.excluded_from_reports ? 'Include in reports' : 'Exclude from reports'}
+                          >
+                            {tx.excluded_from_reports ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                          </button>
                         </TableCell>
                       </TableRow>
                     ))
