@@ -99,11 +99,11 @@ class TestMultiPreview:
         assert summaries["mar.csv"]["date_from"] == "2026-03-02"
 
     def test_too_many_files_rejected(self, client, auth_headers):
-        files = [_pdf(f"s{i}.pdf", COOP_PAGE) for i in range(101)]
+        files = [_pdf(f"s{i}.pdf", COOP_PAGE) for i in range(151)]
         resp = client.post("/api/import/preview", files=files,
                            headers=auth_headers)
         assert resp.status_code == 400
-        assert "100" in resp.json()["detail"]
+        assert "150" in resp.json()["detail"]
 
 
 class TestMultiProcess:

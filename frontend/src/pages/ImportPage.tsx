@@ -68,7 +68,7 @@ export default function ImportPage() {
     }
   }, [selectedAccountId, accounts])
 
-  const MAX_FILES = 100
+  const MAX_FILES = 150
   const MAX_TOTAL_BYTES = 50 * 1024 * 1024
 
   const addFiles = (incoming: FileList | File[]) => {
@@ -293,7 +293,7 @@ export default function ImportPage() {
               <Upload className="h-10 w-10 mx-auto mb-3 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
                 Drop CSV or PDF statements here or click to browse — as many
-                as you like (up to 100 files / 50 MB), all for this account
+                as you like (up to 150 files / 50 MB), all for this account
               </p>
               <input
                 id="csv-input"

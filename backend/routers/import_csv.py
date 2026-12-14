@@ -33,7 +33,7 @@ router = APIRouter(prefix="/api/import", tags=["import"])
 _import_sessions: dict = {}
 
 # Dozens of small statement PDFs must pass comfortably.
-MAX_IMPORT_FILES = 100
+MAX_IMPORT_FILES = 150
 MAX_IMPORT_TOTAL_BYTES = 50 * 1024 * 1024  # 50 MB across the batch
 
 DATE_FORMATS = {
