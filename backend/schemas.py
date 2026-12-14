@@ -222,6 +222,11 @@ class BulkFlagsRequest(BaseModel):
     excluded_from_reports: Optional[bool] = None
     internal_transfer: Optional[bool] = None
 
+class FlipDirectionRequest(BaseModel):
+    # Flip money in <-> money out (negate amount) for these transactions.
+    # Split families flip as a unit; see routers/transactions.py.
+    transaction_ids: List[int]
+
 
 class ExcludeMatchingRequest(BaseModel):
     # Exclude (or re-include) every transaction from the same payee as

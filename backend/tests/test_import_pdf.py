@@ -196,3 +196,54 @@ class TestEndpoints:
             headers=auth_headers,
         )
         assert resp.status_code == 400
+
+
+class TestStatementYear:
+    """Year-less row dates must not inherit boilerplate years.
+
+    Real Co-op statements mention 2007 in authorisation/copyright
+    boilerplate before the period header; the old first-20xx rule
+    dated every transaction 2007.
+    """
+
+    def test_boilerplate_2007_ignored_period_year_wins(self):
+        page = [
+            "The Co-operative Bank",
+            "Authorised and regulated since 2007. Copyright 2007.",
+            "Statement 28 April 2026 to 27 May 2026",
+            "Date Description Money out Money in Balance",
+            "28 April BROUGHT FORWARD 100.00",
+            "29 April ACME PAYROLL 2,000.00 2,100.00",
+            "30 April TESCO STORES 25.00 2,075.00",
+            "S 2,075.00",
+        ]
+        parsed = parse_pdf_statement(make_pdf([page]))
+        assert [tx.date for tx in parsed.transactions] == [
+            date(2026, 4, 29), date(2026, 4, 30)]
+
+    def test_dec_jan_crossover_years(self):
+        page = [
+            "Copyright 2007 The Co-operative Bank",
+            "Statement 20 December 2025 to 19 January 2026",
+            "Date Description Money out Money in Balance",
+            "20 December BROUGHT FORWARD 500.00",
+            "22 December TESCO STORES 25.00 475.00",
+            "05 January ACME PAYROLL 2,000.00 2,475.00",
+            "S 2,475.00",
+        ]
+        parsed = parse_pdf_statement(make_pdf([page]))
+        assert [tx.date for tx in parsed.transactions] == [
+            date(2025, 12, 22), date(2026, 1, 5)]
+
+    def test_no_period_header_most_frequent_plausible_year(self):
+        page = [
+            "Copyright 2007",
+            "Statement date 31 May 2026",
+            "Your statement for May 2026",
+            "Date Description Money out Money in Balance",
+            "28 May BROUGHT FORWARD 100.00",
+            "29 May TESCO STORES 25.00 75.00",
+            "S 75.00",
+        ]
+        parsed = parse_pdf_statement(make_pdf([page]))
+        assert [tx.date for tx in parsed.transactions] == [date(2026, 5, 29)]

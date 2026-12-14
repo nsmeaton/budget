@@ -11,7 +11,7 @@ import { AmountDisplay } from '@/components/shared/AmountDisplay'
 import { EditTransactionModal } from '@/components/shared/EditTransactionModal'
 import { SplitTransactionModal } from '@/components/shared/SplitTransactionModal'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
-import { Search, Pencil, Trash2, Copy, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowUp, ArrowDown, ArrowUpDown, Eye, EyeOff, ArrowLeftRight } from 'lucide-react'
+import { Search, Pencil, Trash2, Copy, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowUp, ArrowDown, ArrowUpDown, Eye, EyeOff, ArrowLeftRight, ArrowDownUp } from 'lucide-react'
 import api from '@/api/client'
 import { ReportFlagBadges } from '@/components/shared/ReportFlags'
 import { usePrivacy } from '@/contexts/PrivacyContext'
@@ -52,6 +52,7 @@ export default function TransactionsPage() {
   const [bulkCatId, setBulkCatId] = useState('')
   const [bulkTier, setBulkTier] = useState('')
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
+  const [flipIds, setFlipIds] = useState<number[] | null>(null)
 
   const fetchTransactions = useCallback(async () => {
     setLoading(true)
@@ -139,6 +140,23 @@ export default function TransactionsPage() {
       })
       setSelected(new Set())
       setBulkDeleteOpen(false)
+      fetchTransactions()
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  const handleFlipDirection = async () => {
+    if (!flipIds || flipIds.length === 0) return
+    try {
+      const r = await api.post('/transactions/flip-direction', {
+        transaction_ids: flipIds,
+      })
+      if (r.data.recurring_unlinked > 0) {
+        alert(`Flipped ${r.data.flipped} transaction(s). ${r.data.recurring_unlinked} recurring link(s) were dropped — re-run detection on the Recurring page to relink under the corrected direction.`)
+      }
+      setSelected(new Set())
+      setFlipIds(null)
       fetchTransactions()
     } catch (err) {
       console.error(err)
@@ -357,6 +375,9 @@ export default function TransactionsPage() {
               <Button size="sm" variant="outline" className="text-red-400 border-red-400/50 hover:bg-red-400/10" onClick={() => setBulkDeleteOpen(true)}>
                 Bulk Delete
               </Button>
+              <Button size="sm" variant="outline" onClick={() => setFlipIds(Array.from(selected))}>
+                Flip in/out
+              </Button>
               <Button size="sm" variant="outline" onClick={() => handleBulkFlags({ excluded_from_reports: true })}>
                 Exclude from reports
               </Button>
@@ -466,6 +487,13 @@ export default function TransactionsPage() {
                             title={tx.internal_transfer ? 'Not an internal transfer' : 'Mark as internal transfer (own accounts)'}
                           >
                             <ArrowLeftRight className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            onClick={() => setFlipIds([tx.id])}
+                            className="p-1.5 rounded hover:bg-muted/50 text-muted-foreground hover:text-foreground"
+                            title="Flip in/out"
+                          >
+                            <ArrowDownUp className="h-3.5 w-3.5" />
                           </button>
                           <button
                             onClick={() => setSplitTx(tx)}
@@ -598,6 +626,15 @@ export default function TransactionsPage() {
         onConfirm={handleDelete}
         confirmLabel="Delete"
         destructive
+      />
+
+      <ConfirmDialog
+        open={!!flipIds}
+        onOpenChange={() => setFlipIds(null)}
+        title="Flip in/out"
+        description={`Flip ${flipIds?.length ?? 0} selected transaction${(flipIds?.length ?? 0) !== 1 ? 's' : ''} between money in and money out? Split transactions flip as a whole family, internal-transfer pairing is re-checked, and recurring links on flipped rows are dropped (re-run detection on the Recurring page to relink).`}
+        onConfirm={handleFlipDirection}
+        confirmLabel="Flip"
       />
 
       <ConfirmDialog

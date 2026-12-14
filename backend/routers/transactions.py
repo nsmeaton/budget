@@ -10,10 +10,13 @@ from ..models import Transaction, Account, Category, User
 from ..schemas import (
     TransactionCreate, TransactionUpdate, TransactionResponse,
     TransactionSplitChild, BulkCategoriseRequest, TransactionListResponse,
-    BulkFlagsRequest, ExcludeMatchingRequest,
+    BulkFlagsRequest, ExcludeMatchingRequest, FlipDirectionRequest,
 )
 from ..recurring import normalise_payee
-from ..transfers import set_excluded, set_internal_manual
+from ..transfers import (
+    set_excluded, set_internal_manual,
+    reset_transfer_decision, apply_transfer_detection,
+)
 from ..auth import get_current_user
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
@@ -161,6 +164,86 @@ def bulk_flags(req: BulkFlagsRequest, db: Session = Depends(get_db), user: User 
         updated += 1
     db.commit()
     return {"updated": updated}
+
+
+@router.post("/flip-direction")
+def flip_direction(req: FlipDirectionRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Flip money in <-> money out for one or many transactions.
+
+    For correcting a mis-parsed import direction after the fact (e.g.
+    salary read as money out). Behaviour choices:
+
+    - Split families flip as a unit: selecting a split parent flips it
+      and all children; selecting a child flips the whole family, so
+      children always keep the parent's sign and still sum to it.
+    - Internal transfers: a flipped leg breaks its pair, so transfer
+      flags/overrides on flipped rows *and their counterparts* are
+      reset and auto-detection re-runs. Flipping both legs of a pair
+      in one batch therefore re-pairs them; a lone flipped leg comes
+      back unmarked unless it still looks one-sided internal.
+    - Recurring links are dropped on flipped rows (direction is part
+      of a recurring payment's identity, so the link would be stale).
+      Re-run detection on the Recurring page to relink under the
+      corrected direction; the count is returned so the UI can say so.
+    - flow_type income<->spending swaps with direction; "transfer"
+      is left alone. income_type is cleared when a row becomes money
+      out. Tier/category are untouched.
+    """
+    if not req.transaction_ids:
+        raise HTTPException(status_code=400, detail="No transaction IDs provided")
+
+    # Expand the selection to whole split families, de-duplicated.
+    rows: dict[int, Transaction] = {}
+    for tx_id in req.transaction_ids:
+        tx = db.get(Transaction, tx_id)
+        if tx is None:
+            continue
+        root = db.get(Transaction, tx.parent_id) if tx.parent_id else tx
+        if root is None:
+            root = tx
+        rows[root.id] = root
+        if root.is_split:
+            for child in db.query(Transaction).filter(
+                    Transaction.parent_id == root.id).all():
+                rows[child.id] = child
+    if not rows:
+        raise HTTPException(status_code=404, detail="No transactions found")
+
+    # Break transfer pairings involving flipped rows (counterparts too)
+    # before amounts change; detection re-decides afterwards.
+    for tx in list(rows.values()):
+        if tx.parent_id is None and (
+                tx.internal_transfer or tx.transfer_counterpart_id
+                or tx.transfer_override):
+            reset_transfer_decision(db, tx)
+
+    recurring_unlinked = 0
+    for tx in rows.values():
+        tx.amount = -tx.amount
+        if tx.amount > 0:
+            tx.direction = "in"
+        elif tx.amount < 0:
+            tx.direction = "out"
+        else:  # zero amount: direction is the only thing to flip
+            tx.direction = "in" if tx.direction == "out" else "out"
+        if tx.flow_type == "income" and tx.direction == "out":
+            tx.flow_type = "spending"
+        elif tx.flow_type == "spending" and tx.direction == "in":
+            tx.flow_type = "income"
+        if tx.direction == "out":
+            tx.income_type = None
+        if tx.recurring_payment_id is not None:
+            tx.recurring_payment_id = None
+            recurring_unlinked += 1
+    db.flush()
+
+    transfer_result = apply_transfer_detection(db)
+    db.commit()
+    return {
+        "flipped": len(rows),
+        "recurring_unlinked": recurring_unlinked,
+        "transfers": transfer_result,
+    }
 
 
 @router.post("/exclude-matching")

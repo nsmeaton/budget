@@ -21,6 +21,7 @@ reported, never silently imported as zero rows.
 """
 import io
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Optional
@@ -294,7 +295,11 @@ def _parse_leading_date(line: str, default_year: Optional[int]):
                 mon = MONTHS.get(m.group(2)[:3].lower())
                 if not mon or not default_year:
                     continue
-                d = date(default_year, mon, int(m.group(1)))
+                year = (default_year(mon, int(m.group(1)))
+                        if callable(default_year) else default_year)
+                if not year:
+                    continue
+                d = date(year, mon, int(m.group(1)))
         except ValueError:
             continue
         return d, line[m.end():].strip()
@@ -339,10 +344,104 @@ def _amounts_at_end(text: str):
     return rest, amounts
 
 
-def _statement_year(pages_text: str) -> Optional[int]:
-    """Year from a period header like '1 January 2026 to 31 January 2026'."""
-    m = re.search(r"\b(20\d{2})\b", pages_text)
-    return int(m.group(1)) if m else None
+_MONTH_NAME = (r"(January|February|March|April|May|June|July|August|"
+               r"September|October|November|December|Jan|Feb|Mar|Apr|"
+               r"Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)")
+
+
+def _mk_date(day, month_name, year):
+    mon = MONTHS.get(month_name[:3].lower())
+    if not mon:
+        return None
+    try:
+        return date(int(year), mon, int(day))
+    except ValueError:
+        return None
+
+
+def _statement_period(pages_text: str):
+    """(start, end) dates from a statement period header, or None.
+
+    Handles '28 April 2026 to 27 May 2026', '28 April to 27 May 2026'
+    and '28/04/2026 to 27/05/2026'. Deliberately NOT 'first 20xx in
+    the text': real Co-op statements carry boilerplate mentioning
+    2007 (authorisation/copyright lines) before the period header,
+    which used to date every transaction 2007.
+    """
+    text = re.sub(r"\s+", " ", pages_text)
+    m = re.search(
+        rf"\b(\d{{1,2}})\s+{_MONTH_NAME}\s+(20\d{{2}})\s*"
+        rf"(?:to|-|–|—|until)\s*(\d{{1,2}})\s+{_MONTH_NAME}\s+(20\d{{2}})\b",
+        text, re.IGNORECASE)
+    if m:
+        start = _mk_date(m.group(1), m.group(2), m.group(3))
+        end = _mk_date(m.group(4), m.group(5), m.group(6))
+        if start and end:
+            return start, end
+    m = re.search(
+        rf"\b(\d{{1,2}})\s+{_MONTH_NAME}\s*"
+        rf"(?:to|-|–|—|until)\s*(\d{{1,2}})\s+{_MONTH_NAME}\s+(20\d{{2}})\b",
+        text, re.IGNORECASE)
+    if m:
+        end = _mk_date(m.group(3), m.group(4), m.group(5))
+        if end:
+            start = _mk_date(m.group(1), m.group(2), end.year)
+            if start and start > end:  # Dec -> Jan crossover
+                start = _mk_date(m.group(1), m.group(2), end.year - 1)
+            if start:
+                return start, end
+    m = re.search(
+        r"\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\s*"
+        r"(?:to|-|–|—|until)\s*(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b",
+        text)
+    if m:
+        try:
+            return (date(int(m.group(3)), int(m.group(2)), int(m.group(1))),
+                    date(int(m.group(6)), int(m.group(5)), int(m.group(4))))
+        except ValueError:
+            pass
+    return None
+
+
+def _statement_year(pages_text: str):
+    """Year resolver for year-less row dates ('28 April').
+
+    Returns a callable(month, day) -> year, or None. Preference:
+    statement period header (handles Dec-Jan crossover, where
+    December rows belong to the earlier year); else the most
+    frequent plausible year in the document (boilerplate years like
+    2007 lose to the year the statement actually repeats, and
+    implausible years are ignored).
+    """
+    period = _statement_period(pages_text)
+    if period:
+        start, end = period
+
+        def resolve(month, day, _start=start, _end=end):
+            candidates = []
+            for year in range(_start.year, _end.year + 1):
+                try:
+                    candidates.append(date(year, month, day))
+                except ValueError:
+                    pass
+            for cand in candidates:
+                if _start <= cand <= _end:
+                    return cand.year
+            if candidates:  # just outside period: nearest edge wins
+                return min(candidates,
+                           key=lambda c: min(abs((c - _start).days),
+                                             abs((c - _end).days))).year
+            return _end.year
+
+        return resolve
+
+    this_year = date.today().year
+    years = [int(y) for y in re.findall(r"\b(20\d{2})\b", pages_text)
+             if 2010 <= int(y) <= this_year + 1]
+    if not years:
+        return None
+    best = Counter(years).most_common(1)[0][0]
+    return lambda month, day: best
 
 
 def parse_statement_text(pages: list) -> ParsedStatement:
@@ -724,6 +823,13 @@ def parse_positioned(pages_fragments: list, full_text: str):
 
             description = re.sub(r"\s+", " ", " ".join(desc_parts)).strip()
 
+            if tx_date is None and not description and pending is None \
+                    and set(amounts) == {"balance"} and not unassigned:
+                # Lone balance: the 'S' sub-total marker sat left of
+                # the Date column (Summary sidebar) and was dropped.
+                value, hint = amounts["balance"]
+                result.closing_balance = value * (hint or 1)
+                continue
             if OPENING_RE.search(description) or CLOSING_RE.search(description):
                 flush_pending_unparsed()
                 bal = amounts.get("balance") or (

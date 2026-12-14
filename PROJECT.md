@@ -229,6 +229,7 @@ No open bugs. All features working. Last features shipped:
 | POST | `/api/transfers/{id}/mark|unmark|reset` | Manual override / forget decision |
 | POST | `/api/transactions/bulk-flags` | Bulk exclude/include, mark/unmark internal |
 | POST | `/api/transactions/exclude-matching` | Exclude/include all from same payee |
+| POST | `/api/transactions/flip-direction` | Flip in/out (split families as unit, transfer re-detect, recurring unlink) |
 
 PDF statement import (14 Dec 2026, not yet deployed):
 - Co-op CSV export ignores date ranges, so the wizard also accepts PDF
@@ -296,3 +297,18 @@ PDF /A85 crash fix (14 Dec 2026, not yet deployed):
 - Tests: backend 233 passing (6 new in test_import_pdf_a85.py incl.
   hand-crafted /A85 statement + batch-survives-crash; 28 pre-existing
   failures unchanged), frontend 60 passing.
+
+Flip in/out for existing transactions (14 Dec 2026, not yet deployed):
+- `POST /api/transactions/flip-direction` {transaction_ids} negates
+  amount + direction for correcting mis-parsed imports post-hoc
+  (salary imported as money out). Transactions page row + bulk
+  "Flip in/out" actions with count confirmation.
+- Split families flip as a unit (child selection flips parent +
+  siblings). Transfer flags/overrides on flipped rows and their
+  counterparts reset, then transfer detection re-runs (flipping both
+  legs re-pairs; a lone leg may come back one-sided). Recurring
+  links on flipped rows dropped (direction is part of recurring
+  identity) — re-run Recurring detection to relink; UI alerts when
+  links were dropped. flow_type income<->spending swaps, transfer
+  untouched, income_type cleared when becoming money out.
+- Tests: 9 new in test_flip_direction.py.
