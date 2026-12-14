@@ -215,12 +215,15 @@ async def preview_csv(
                 date_from=str(min(dates)), date_to=str(max(dates)),
                 warnings=parsed.warnings,
                 unparsed_lines=len(parsed.unparsed_lines)))
+            base_index = len(pdf_rows)
             pdf_rows.extend(
                 StatementPreviewRow(
                     date=str(tx.date), description=tx.description,
                     amount=tx.amount, balance=tx.balance,
-                    source_file=filename)
-                for tx in parsed.transactions
+                    source_file=filename,
+                    row_index=base_index + i,
+                    direction_uncertain=tx.direction_uncertain)
+                for i, tx in enumerate(parsed.transactions)
             )
             warnings.extend(f"{filename}: {w}" for w in parsed.warnings)
             unparsed_total += len(parsed.unparsed_lines)
@@ -497,6 +500,9 @@ async def process_import(
     date_format: str = Form("DD/MM/YYYY"),
     has_header: bool = Form(True),
     save_profile: bool = Form(True),
+    # JSON list of preview pdf_rows indices whose in/out direction
+    # Nick flipped in the preview; sign is reversed on import.
+    pdf_flip_rows: Optional[str] = Form(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -519,6 +525,16 @@ async def process_import(
     req.save_profile = save_profile
 
     contents = await _read_uploads(file, files)
+
+    flip_rows = set()
+    if pdf_flip_rows:
+        import json
+        try:
+            flip_rows = {int(i) for i in json.loads(pdf_flip_rows)}
+        except (ValueError, TypeError):
+            raise HTTPException(
+                status_code=400,
+                detail="pdf_flip_rows must be a JSON list of row indices")
 
     account = db.query(Account).get(req.account_id)
     if not account:
@@ -560,6 +576,7 @@ async def process_import(
             db.add(profile)
 
     batches = []
+    pdf_row_index = 0  # matches preview pdf_rows order across the batch
     for filename, content in contents:
         if _is_pdf(filename, content):
             try:
@@ -580,12 +597,17 @@ async def process_import(
                              "No transactions could be parsed from this PDF.",
                 })
                 continue
+            rows = []
+            for tx in parsed.transactions:
+                amount = -tx.amount if pdf_row_index in flip_rows else tx.amount
+                rows.append({"date": tx.date,
+                             "description": tx.description,
+                             "amount": amount, "balance": tx.balance})
+                pdf_row_index += 1
             batches.append({
                 "filename": filename, "file_type": "pdf",
                 "raw_bytes": content,
-                "rows": [{"date": tx.date, "description": tx.description,
-                          "amount": tx.amount, "balance": tx.balance}
-                         for tx in parsed.transactions],
+                "rows": rows,
                 "warnings": parsed.warnings,
                 "unparsed_lines": len(parsed.unparsed_lines),
                 "error": None,

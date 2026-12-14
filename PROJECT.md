@@ -258,3 +258,24 @@ Multi-file import (14 Dec 2026, not yet deployed):
   detection once at the end. Legacy single `file` field still accepted.
 - Tests: backend 220 passing (10 new in test_import_multi.py; 28
   pre-existing failures unchanged), frontend 60 passing, build clean.
+
+PDF sign detection fix (14 Dec 2026, not yet deployed):
+- Real Co-op layout is Summary | Date | Description | Money out |
+  Money in | Balance with a dated 'BROUGHT FORWARD ... OD' opening
+  row. The dated row previously parsed as a transaction and never
+  seeded the balance chain, so a first salary credit was guessed as
+  money out.
+- `pdf_statement.py` now parses by column position first (pypdf
+  visitor coordinates; amount right-edge vs Money out/in/Balance
+  header geometry; Summary sidebar fragments dropped). BROUGHT/
+  CARRIED FORWARD seed/close the chain (OD/DR negative). Balance
+  chain is validation: column/chain direction disagreement warns +
+  flags the row. Text fallback also handles dated BF/CF and
+  Summary-prefix dates; guessed directions set `direction_uncertain`.
+- Preview rows carry `row_index` + `direction_uncertain`; UI shows a
+  'check direction' badge and per-row Flip in/out toggle, sent to
+  /process as `pdf_flip_rows` (JSON indices) so flips persist through
+  duplicates/auto-match.
+- Tests: backend 227 passing (7 new in test_import_pdf_columns.py,
+  synthetic positioned PDFs; 28 pre-existing failures unchanged),
+  frontend 60 passing, build clean.

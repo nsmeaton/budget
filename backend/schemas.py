@@ -246,6 +246,11 @@ class StatementPreviewRow(BaseModel):
     amount: float  # signed: + in, - out
     balance: Optional[float] = None
     source_file: Optional[str] = None
+    # Position within the batch's combined pdf_rows; the preview's
+    # in/out flip toggle sends these back to /process.
+    row_index: int = 0
+    # Direction guessed or column/chain disagreement — check/flip.
+    direction_uncertain: bool = False
 
 class ImportFilePreview(BaseModel):
     """Per-file summary in a (possibly multi-file) import preview."""

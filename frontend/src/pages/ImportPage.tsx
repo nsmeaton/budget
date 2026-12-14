@@ -40,6 +40,17 @@ export default function ImportPage() {
   // Duplicate skip
   const [skipRows, setSkipRows] = useState<Set<number>>(new Set())
 
+  // PDF preview rows whose in/out direction Nick flipped; sent to
+  // /process so the correction persists through duplicates/auto-match.
+  const [flippedRows, setFlippedRows] = useState<Set<number>>(new Set())
+  const toggleFlip = (rowIndex: number) =>
+    setFlippedRows(prev => {
+      const next = new Set(prev)
+      if (next.has(rowIndex)) next.delete(rowIndex)
+      else next.add(rowIndex)
+      return next
+    })
+
   // New account form
   const [showNewAccount, setShowNewAccount] = useState(false)
   const [newBankName, setNewBankName] = useState('')
@@ -103,6 +114,7 @@ export default function ImportPage() {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
       setPreview(r.data)
+      setFlippedRows(new Set())
       setStep(2)
     } catch (err) {
       setError(apiError(err, 'Upload failed — check the files and try again.'))
@@ -116,6 +128,9 @@ export default function ImportPage() {
     const formData = new FormData()
     files.forEach(f => formData.append('files', f))
     formData.append('account_id', selectedAccountId.toString())
+    if (flippedRows.size > 0) {
+      formData.append('pdf_flip_rows', JSON.stringify(Array.from(flippedRows)))
+    }
     if (preview && preview.file_type !== 'pdf') {
       formData.append('date_column', dateCol)
       formData.append('description_column', descCol)
@@ -406,26 +421,47 @@ export default function ImportPage() {
                       <th className="text-right py-2 px-2 text-muted-foreground">Money Out</th>
                       <th className="text-right py-2 px-2 text-muted-foreground">Money In</th>
                       <th className="text-right py-2 px-2 text-muted-foreground">Balance</th>
+                      <th className="text-left py-2 px-2 text-muted-foreground">Direction</th>
                       <th className="text-left py-2 px-2 text-muted-foreground">Source File</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {preview.pdf_rows.map((row, i) => (
-                      <tr key={i} className="border-b border-border/20">
+                    {preview.pdf_rows.map((row) => {
+                      const flipped = flippedRows.has(row.row_index)
+                      const amount = flipped ? -row.amount : row.amount
+                      return (
+                      <tr key={row.row_index} className="border-b border-border/20">
                         <td className="py-1.5 px-2 whitespace-nowrap">{row.date}</td>
-                        <td className="py-1.5 px-2">{row.description}</td>
+                        <td className="py-1.5 px-2">
+                          {row.description}
+                          {row.direction_uncertain && (
+                            <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                              check direction
+                            </span>
+                          )}
+                        </td>
                         <td className="py-1.5 px-2 text-right">
-                          {row.amount < 0 ? `£${Math.abs(row.amount).toFixed(2)}` : ''}
+                          {amount < 0 ? `£${Math.abs(amount).toFixed(2)}` : ''}
                         </td>
                         <td className="py-1.5 px-2 text-right text-green-400">
-                          {row.amount > 0 ? `£${row.amount.toFixed(2)}` : ''}
+                          {amount > 0 ? `£${amount.toFixed(2)}` : ''}
                         </td>
                         <td className="py-1.5 px-2 text-right text-muted-foreground">
                           {row.balance !== null ? `£${row.balance.toFixed(2)}` : ''}
                         </td>
+                        <td className="py-1.5 px-2">
+                          <Button
+                            size="sm" variant="ghost"
+                            onClick={() => toggleFlip(row.row_index)}
+                            title="Flip money in/out for this row"
+                          >
+                            {flipped ? 'Flipped — undo' : 'Flip in/out'}
+                          </Button>
+                        </td>
                         <td className="py-1.5 px-2 text-muted-foreground">{row.source_file}</td>
                       </tr>
-                    ))}
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -712,7 +748,7 @@ export default function ImportPage() {
             )}
             <div className="flex justify-between">
               <Button variant="outline" onClick={() => setStep(4)}>Back</Button>
-              <Button onClick={() => { setFiles([]); setPreview(null); setImportResult(null); setStep(0) }}>Start New Import</Button>
+              <Button onClick={() => { setFiles([]); setPreview(null); setImportResult(null); setFlippedRows(new Set()); setStep(0) }}>Start New Import</Button>
             </div>
           </CardContent>
         </Card>

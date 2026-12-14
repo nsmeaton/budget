@@ -296,6 +296,8 @@ export interface StatementPreviewRow {
   amount: number // signed: + in, - out
   balance: number | null
   source_file?: string | null
+  row_index: number // batch pdf_rows position; flip toggle sends these back
+  direction_uncertain: boolean // guessed/disputed direction — check/flip
 }
 
 export interface ImportFilePreview {

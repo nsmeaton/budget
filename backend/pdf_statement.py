@@ -1,13 +1,20 @@
 """PDF bank-statement parser (Co-op personal layout first, generic fallback).
 
 Co-op paperless statements: max 25 transactions per statement, columns
-Date | Description | Money out | Money in | Balance, an 'S' sub-total
-line at the bottom ('OD/S' when overdrawn), partial periods possible.
-Text extraction collapses the Money out/in columns, so a transaction
-line usually ends with two amounts (amount, running balance) and the
-sign is recovered from the balance chain: balance - previous balance
-must equal the signed amount. That chain doubles as the safety check —
-any break is reported as a warning before anything is imported.
+Summary | Date | Description | Money out | Money in | Balance, a dated
+'BROUGHT FORWARD' opening-balance row under the headers ('OD' suffix =
+overdrawn/negative), an 'S' sub-total line at the bottom ('OD/S' when
+overdrawn), partial periods possible.
+
+Direction ground truth is column position: when the Money out / Money
+in / Balance headers are found as positioned text fragments, each
+amount is assigned to a column by its x-position. The running-balance
+chain (seeded from BROUGHT FORWARD) is then validation only — where
+column and chain disagree, the preview warns and flags the row rather
+than silently picking one. When no positioned headers are available,
+plain-text parsing falls back to recovering the sign from the balance
+chain; rows whose direction had to be guessed are flagged
+``direction_uncertain`` so the preview can ask Nick to check/flip them.
 
 Scanned/image PDFs have no text layer and cannot be parsed; that is
 reported, never silently imported as zero rows.
@@ -65,6 +72,10 @@ class ParsedTx:
     description: str
     amount: float  # signed: + in, - out
     balance: Optional[float] = None
+    # True when direction was guessed (no column, no usable balance
+    # chain) or column assignment and balance chain disagree. The
+    # preview flags these and offers a per-row in/out flip.
+    direction_uncertain: bool = False
 
 
 @dataclass
@@ -77,10 +88,8 @@ class ParsedStatement:
     pages: int = 0
 
 
-def extract_text_pages(pdf_bytes: bytes) -> list:
-    """Text per page via pypdf. Raises ValueError on unreadable PDF."""
+def _open_reader(pdf_bytes: bytes):
     from pypdf import PdfReader
-    from pypdf.errors import PdfReadError
     try:
         reader = PdfReader(io.BytesIO(pdf_bytes))
         if reader.is_encrypted:
@@ -88,11 +97,74 @@ def extract_text_pages(pdf_bytes: bytes) -> list:
                 reader.decrypt("")
             except Exception:
                 raise ValueError("PDF is password-protected")
-        return [(page.extract_text() or "") for page in reader.pages]
+        return reader
     except ValueError:
         raise
     except Exception as exc:  # PdfReadError etc.
         raise ValueError(f"Could not read PDF: {exc}") from exc
+
+
+def extract_text_pages(pdf_bytes: bytes) -> list:
+    """Text per page via pypdf. Raises ValueError on unreadable PDF."""
+    reader = _open_reader(pdf_bytes)
+    return [(page.extract_text() or "") for page in reader.pages]
+
+
+# Rough Helvetica advance widths (fractions of font size) — enough to
+# estimate a fragment's right edge for column assignment. Amounts are
+# digits/punctuation, where this is close to exact.
+_CHAR_WIDTHS = {" ": 0.278, ".": 0.278, ",": 0.278, "-": 0.333,
+                "£": 0.556, "/": 0.278, "(": 0.333, ")": 0.333}
+
+
+def _text_width(text: str, size: float) -> float:
+    width = 0.0
+    for ch in text:
+        if ch.isdigit():
+            width += 0.556
+        elif ch in _CHAR_WIDTHS:
+            width += _CHAR_WIDTHS[ch]
+        elif ch.isupper():
+            width += 0.667
+        else:
+            width += 0.5
+    return width * (size or 10.0)
+
+
+def extract_positioned_pages(pdf_bytes: bytes) -> list:
+    """Positioned text fragments per page: [{text, x, y, size, right}].
+
+    Coordinates are PDF user space (origin bottom-left). Raises
+    ValueError on unreadable PDF, like extract_text_pages.
+    """
+    reader = _open_reader(pdf_bytes)
+    pages = []
+    for page in reader.pages:
+        fragments = []
+
+        def visitor(text, cm, tm, _font, size):
+            if not text or not text.strip():
+                return
+            # Combine text matrix with current transformation matrix.
+            x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+            y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+            scale = abs(cm[0]) or 1.0
+            font_size = (size or 10.0) * scale
+            stripped = text.strip()
+            # Leading spaces in the fragment shift the visible start.
+            lead = len(text) - len(text.lstrip())
+            x += _text_width(text[:lead], font_size)
+            fragments.append({
+                "text": stripped, "x": x, "y": y, "size": font_size,
+                "right": x + _text_width(stripped, font_size),
+            })
+
+        try:
+            page.extract_text(visitor_text=visitor)
+        except Exception:
+            fragments = []
+        pages.append(fragments)
+    return pages
 
 
 def _parse_leading_date(line: str, default_year: Optional[int]):
@@ -194,19 +266,23 @@ def parse_statement_text(pages: list) -> ParsedStatement:
             if not line:
                 continue
 
-            if OPENING_RE.search(line) and not _parse_leading_date(line, default_year)[0]:
+            # Opening/closing rows are furniture, not transactions —
+            # including the dated Co-op form '28 April BROUGHT FORWARD
+            # 136.01 OD' (OD = overdrawn, so the seed balance is
+            # negative). They seed/close the balance chain.
+            if OPENING_RE.search(line):
                 _, amounts = _amounts_at_end(line)
                 if amounts:
                     value, hint = amounts[-1]
                     result.opening_balance = value * (hint or 1)
                     in_table = True
-                continue
-            if CLOSING_RE.search(line) and not _parse_leading_date(line, default_year)[0]:
+                    continue
+            if CLOSING_RE.search(line):
                 _, amounts = _amounts_at_end(line)
                 if amounts:
                     value, hint = amounts[-1]
                     result.closing_balance = value * (hint or 1)
-                continue
+                    continue
             subtotal = SUBTOTAL_RE.match(line)
             if subtotal and (in_table or raw):
                 if pending is not None:
@@ -225,6 +301,16 @@ def parse_statement_text(pages: list) -> ParsedStatement:
                 continue
 
             tx_date, rest = _parse_leading_date(line, default_year)
+            if not tx_date and in_table:
+                # Summary-column text can be interleaved before the
+                # date ('Account name 28 April ...'). Accept a date
+                # starting shortly into the line, ignoring the prefix.
+                for pos in range(1, min(len(line), 40)):
+                    if line[pos - 1] == " ":
+                        tx_date, rest = _parse_leading_date(
+                            line[pos:], default_year)
+                        if tx_date:
+                            break
             if tx_date:
                 if pending is not None:
                     result.unparsed_lines.append(pending[2])
@@ -282,6 +368,7 @@ def _resolve_amounts(raw: list, result: ParsedStatement):
         amounts = row["amounts"]
         amount = None
         balance = None
+        uncertain = False
         if len(amounts) >= 3:
             (out_v, _), (in_v, _), (bal_v, bal_hint) = amounts[-3:]
             balance = bal_v * (bal_hint or 1)
@@ -299,10 +386,12 @@ def _resolve_amounts(raw: list, result: ParsedStatement):
                 # Chain doesn't fit either sign; keep magnitude, guess
                 # sign from keywords, chain check will warn.
                 amount = value if IN_KEYWORDS.search(row["description"]) else -value
+                uncertain = True
             else:
                 amount = value if IN_KEYWORDS.search(row["description"]) else -value
+                uncertain = True
                 result.warnings.append(
-                    f"Direction guessed for first transaction "
+                    f"Direction guessed for transaction "
                     f"'{row['description']}' on {row['date']} (no opening "
                     f"balance in statement) — check it in the preview."
                 )
@@ -312,6 +401,7 @@ def _resolve_amounts(raw: list, result: ParsedStatement):
                 amount = value * hint
             else:
                 amount = value if IN_KEYWORDS.search(row["description"]) else -value
+                uncertain = True
         if amount is None or amount == 0:
             result.unparsed_lines.append(
                 f"{row['date']} {row['description']}"
@@ -321,6 +411,7 @@ def _resolve_amounts(raw: list, result: ParsedStatement):
             date=row["date"], description=row["description"],
             amount=round(amount, 2),
             balance=round(balance, 2) if balance is not None else None,
+            direction_uncertain=uncertain,
         ))
         if balance is not None:
             prev_balance = balance
@@ -361,5 +452,306 @@ def _check_balance_chain(result: ParsedStatement):
         )
 
 
+# ── Positioned (column) parsing ──────────────────────────────────────
+# When Money out / Money in / Balance headers exist as separate
+# positioned fragments, column position is the ground truth for
+# direction — a credit sitting under 'Money in' is money in, whatever
+# the balance chain says. The chain then only validates.
+
+_AMOUNT_FULL_RE = re.compile(
+    r"^[-+]?\s*£?\s*\d{1,3}(?:,\d{3})*\.\d{2}\s*(OD|DR|CR)?$"
+    r"|^[-+]?\s*£?\s*\d+\.\d{2}\s*(OD|DR|CR)?$"
+)
+
+
+def _group_lines(fragments: list) -> list:
+    """Group fragments into visual lines (top first), each x-sorted."""
+    lines = []
+    for frag in sorted(fragments, key=lambda f: -f["y"]):
+        tol = max(2.0, frag["size"] * 0.4)
+        if lines and abs(lines[-1][0]["y"] - frag["y"]) <= tol:
+            lines[-1].append(frag)
+        else:
+            lines.append([frag])
+    return [sorted(line, key=lambda f: f["x"]) for line in lines]
+
+
+def _find_columns(line: list):
+    """Column geometry from a header line, or None.
+
+    Requires 'Money out', 'Money in' and 'Balance' as distinct
+    fragments (split 'Money' + 'out' fragments are merged). A single
+    fragment containing the whole header gives no trustworthy
+    positions, so it doesn't qualify — text fallback handles those.
+    """
+    merged = []
+    i = 0
+    while i < len(line):
+        frag = line[i]
+        text = frag["text"].lower()
+        if text in ("money", "paid") and i + 1 < len(line) \
+                and line[i + 1]["text"].lower() in ("out", "in"):
+            nxt = line[i + 1]
+            merged.append({
+                "text": f"{frag['text']} {nxt['text']}",
+                "x": frag["x"], "y": frag["y"], "size": frag["size"],
+                "right": nxt["right"],
+            })
+            i += 2
+        else:
+            merged.append(frag)
+            i += 1
+
+    found = {}
+    for frag in merged:
+        text = re.sub(r"\s+", " ", frag["text"].strip().lower())
+        if text in ("money out", "paid out", "debit", "withdrawals"):
+            found.setdefault("out", frag)
+        elif text in ("money in", "paid in", "credit", "deposits"):
+            found.setdefault("in", frag)
+        elif text.startswith("balance"):
+            found.setdefault("balance", frag)
+        elif text == "date":
+            found.setdefault("date", frag)
+        elif text in ("description", "details", "transaction"):
+            found.setdefault("description", frag)
+    if not all(k in found for k in ("out", "in", "balance")):
+        return None
+    if not (found["out"]["x"] < found["in"]["x"] < found["balance"]["x"]):
+        return None
+    cols = {
+        # Amounts are right-aligned under their header, so assign by
+        # right edge against boundaries midway between header right
+        # edges.
+        "out_in_boundary": (found["out"]["right"] + found["in"]["right"]) / 2,
+        "in_balance_boundary":
+            (found["in"]["right"] + found["balance"]["right"]) / 2,
+        "amounts_from_x": found["out"]["x"] - 15,
+        "date_x": found["date"]["x"] if "date" in found else None,
+        "description_x": (found["description"]["x"]
+                          if "description" in found else None),
+    }
+    return cols
+
+
+def _column_of(frag, cols) -> Optional[str]:
+    if frag["right"] < cols["out_in_boundary"]:
+        return "out"
+    if frag["right"] < cols["in_balance_boundary"]:
+        return "in"
+    return "balance"
+
+
+def parse_positioned(pages_fragments: list, full_text: str):
+    """Parse using column positions. Returns ParsedStatement, or None
+    when no positioned Money out/in/Balance header is found."""
+    result = ParsedStatement(pages=len(pages_fragments))
+    default_year = _statement_year(full_text)
+    cols = None
+    raw = []  # {date, description, out, in, balance, unassigned}
+    pending = None
+
+    def flush_pending_unparsed():
+        nonlocal pending
+        if pending is not None:
+            result.unparsed_lines.append(
+                f"{pending['date']} {pending['description']}")
+            pending = None
+
+    for fragments in pages_fragments:
+        for line in _group_lines(fragments):
+            header_cols = _find_columns(line)
+            if header_cols:
+                cols = header_cols
+                continue
+            if cols is None:
+                continue  # preamble before the table
+
+            date_x = cols["date_x"]
+            desc_x = cols["description_x"]
+            # Drop Summary-sidebar fragments left of the Date column.
+            if date_x is not None:
+                line = [f for f in line if f["right"] > date_x - 5]
+            if not line:
+                continue
+
+            amounts = {}       # column -> (value, hint)
+            unassigned = []    # amount fragments left of Money out
+            desc_parts = []
+            tx_date = None
+            marker_hint = None
+            for frag in line:
+                text = frag["text"]
+                if text.upper() in ("OD", "DR", "CR") \
+                        and frag["x"] >= cols["amounts_from_x"]:
+                    marker_hint = -1 if text.upper() in ("OD", "DR") else 1
+                    continue
+                if _AMOUNT_FULL_RE.match(text) \
+                        and frag["x"] >= cols["amounts_from_x"] - 30:
+                    value = float(re.sub(r"[£,\s]", "", text)
+                                  .rstrip("ODCR").replace("+", ""))
+                    hint = None
+                    if text.lstrip().startswith("-"):
+                        hint = -1
+                    m = re.search(r"(OD|DR|CR)\s*$", text)
+                    if m:
+                        hint = -1 if m.group(1) in ("OD", "DR") else 1
+                    if frag["right"] < cols["amounts_from_x"]:
+                        unassigned.append((abs(value), hint))
+                    else:
+                        amounts[_column_of(frag, cols)] = (abs(value), hint)
+                    continue
+                if tx_date is None and (desc_x is None or frag["x"] < desc_x):
+                    parsed_date, rest = _parse_leading_date(text, default_year)
+                    if parsed_date:
+                        tx_date = parsed_date
+                        if rest:
+                            desc_parts.append(rest)
+                        continue
+                if desc_x is None or frag["x"] >= desc_x - 5:
+                    desc_parts.append(text)
+                # Fragments between Date and Description that aren't a
+                # date are sidebar noise; ignore.
+
+            if marker_hint is not None and amounts:
+                # Standalone OD/DR/CR applies to the rightmost amount
+                # (the balance, in Co-op layout).
+                col = max(amounts, key=lambda c: ("out", "in", "balance").index(c))
+                value, _ = amounts[col]
+                amounts[col] = (value, marker_hint)
+
+            description = re.sub(r"\s+", " ", " ".join(desc_parts)).strip()
+
+            if OPENING_RE.search(description) or CLOSING_RE.search(description):
+                flush_pending_unparsed()
+                bal = amounts.get("balance") or (
+                    unassigned[-1] if unassigned else None)
+                if bal:
+                    value, hint = bal
+                    signed = value * (hint or 1)
+                    if OPENING_RE.search(description):
+                        result.opening_balance = signed
+                    else:
+                        result.closing_balance = signed
+                continue
+            subtotal = SUBTOTAL_RE.match(description)
+            if subtotal and tx_date is None:
+                flush_pending_unparsed()
+                bal = amounts.get("balance")
+                if bal:
+                    value, hint = bal
+                    result.closing_balance = value * (
+                        hint if hint is not None
+                        else (-1 if "OD" in subtotal.group(1) else 1))
+                continue
+            if SKIP_RE.match(description) and tx_date is None and not amounts:
+                continue
+
+            row = {
+                "date": tx_date, "description": description,
+                "amounts": amounts, "unassigned": unassigned,
+            }
+            if tx_date and (amounts or unassigned):
+                flush_pending_unparsed()
+                raw.append(row)
+            elif tx_date and description:
+                flush_pending_unparsed()
+                pending = row  # amounts on the wrapped next line
+            elif pending is not None and (amounts or unassigned):
+                pending["description"] = (
+                    pending["description"] + " " + description).strip()
+                pending["amounts"] = amounts
+                pending["unassigned"] = unassigned
+                raw.append(pending)
+                pending = None
+            elif description and pending is not None:
+                pending["description"] = (
+                    pending["description"] + " " + description).strip()
+            elif description and raw and not amounts:
+                raw[-1]["description"] = (
+                    raw[-1]["description"] + " " + description).strip()
+            elif amounts or unassigned:
+                result.unparsed_lines.append(
+                    description or "amounts with no date/description")
+
+    flush_pending_unparsed()
+    if cols is None:
+        return None
+    _resolve_positioned(raw, result)
+    _check_balance_chain(result)
+    return result
+
+
+def _resolve_positioned(raw: list, result: ParsedStatement):
+    prev_balance = result.opening_balance
+    for row in raw:
+        amounts = row["amounts"]
+        balance = None
+        if "balance" in amounts:
+            value, hint = amounts["balance"]
+            balance = value * (hint or 1)
+        out_v = amounts.get("out", (None, None))[0]
+        in_v = amounts.get("in", (None, None))[0]
+        amount = None
+        uncertain = False
+        if out_v is not None or in_v is not None:
+            # Column position is ground truth.
+            amount = (in_v or 0) - (out_v or 0)
+            if out_v and in_v:
+                result.warnings.append(
+                    f"Both Money out and Money in filled for "
+                    f"'{row['description']}' on {row['date']} — imported "
+                    f"the net amount; check it in the preview.")
+                uncertain = True
+            if (prev_balance is not None and balance is not None
+                    and amount != 0
+                    and abs((balance - prev_balance) + amount) < 0.005):
+                # Chain says exactly the opposite direction.
+                result.warnings.append(
+                    f"Column position and balance chain disagree on "
+                    f"direction for '{row['description']}' on "
+                    f"{row['date']} — imported as shown in the "
+                    f"{'Money in' if amount > 0 else 'Money out'} "
+                    f"column; flip it in the preview if that's wrong.")
+                uncertain = True
+        elif row["unassigned"]:
+            value, hint = row["unassigned"][0]
+            if hint is not None:
+                amount = value * hint
+            elif (prev_balance is not None and balance is not None
+                    and abs(abs(balance - prev_balance) - value) < 0.005):
+                amount = balance - prev_balance
+            else:
+                amount = value if IN_KEYWORDS.search(
+                    row["description"]) else -value
+                uncertain = True
+                result.warnings.append(
+                    f"Direction guessed for '{row['description']}' on "
+                    f"{row['date']} (amount outside the Money out/in "
+                    f"columns) — check it in the preview.")
+        if amount is None or amount == 0:
+            result.unparsed_lines.append(
+                f"{row['date']} {row['description']}")
+            continue
+        result.transactions.append(ParsedTx(
+            date=row["date"], description=row["description"].strip(" -–—"),
+            amount=round(amount, 2),
+            balance=round(balance, 2) if balance is not None else None,
+            direction_uncertain=uncertain,
+        ))
+        if balance is not None:
+            prev_balance = balance
+
+
 def parse_pdf_statement(pdf_bytes: bytes) -> ParsedStatement:
-    return parse_statement_text(extract_text_pages(pdf_bytes))
+    pages = extract_text_pages(pdf_bytes)
+    full = "\n".join(pages)
+    if full.strip():
+        try:
+            positioned = parse_positioned(
+                extract_positioned_pages(pdf_bytes), full)
+        except Exception:
+            positioned = None
+        if positioned is not None and positioned.transactions:
+            return positioned
+    return parse_statement_text(pages)
